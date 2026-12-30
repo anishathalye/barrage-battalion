@@ -103,17 +103,18 @@ struct MenuView: View {
                 .padding(.horizontal, 24)
                 .accessibilityElement(children: .combine)
                 Spacer()
-                VStack(spacing: 14) {
+                VStack(spacing: 12) {
+                    if let run = m.run, let rs = m.runStart { runCard(run, rs) }
                     HStack(spacing: 8) {
                         Rectangle().fill(.white.opacity(0.3)).frame(height: 1)
                         Text("HARBOR SPAN").font(heavy(13)).tracking(3).foregroundStyle(.white.opacity(0.8)).fixedSize()
                         Rectangle().fill(.white.opacity(0.3)).frame(height: 1)
                     }
                     HStack(spacing: 10) {
-                        ForEach(m.stages.indices, id: \.self) { i in stageCard(i) }
+                        ForEach(Array(m.operations.enumerated()), id: \.element) { k, i in stageCard(i, k) }
                     }
-                    Text(m.stages[m.selected].subtitle.uppercased()).font(heavy(12)).tracking(1.5).foregroundStyle(.white.opacity(0.6))
-                    Button("DEPLOY") { m.game?.start(m.selected) }
+                    Text(m.runSelected ? "THREE STAGES · ONE BUILD" : m.stages[m.selected].subtitle.uppercased()).font(heavy(12)).tracking(1.5).foregroundStyle(.white.opacity(0.6))
+                    Button("DEPLOY") { m.game?.deploy() }
                         .buttonStyle(ChunkyButton(size: 30))
                         .scaleEffect(pulse ? 1.03 : 1)
                         .padding(.horizontal, 20)
@@ -124,26 +125,49 @@ struct MenuView: View {
         .onAppear { withAnimation(.easeInOut(duration: 0.9).repeatForever()) { pulse = true } }
     }
 
-    func stageCard(_ i: Int) -> some View {
-        let locked = i > m.unlocked, sel = i == m.selected
+    func runCard(_ run: RunDef, _ i: Int) -> some View {
+        let sel = m.runSelected
+        return Button { m.game?.selectRun() } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    if !m.grades[i].isEmpty { Text(m.grades[i]).font(heavy(32)).italic().foregroundStyle(gradeColor(m.grades[i])) }
+                    else { Image(systemName: "point.topleft.down.to.point.bottomright.curvepath.fill").font(.system(size: 26, weight: .bold)).foregroundStyle(Color.gold) }
+                }.frame(width: 40)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(run.name.uppercased()).font(heavy(18)).italic().foregroundStyle(.white)
+                    Text("Pick perks, free allies, choose your route").font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.7))
+                }
+                Spacer(minLength: 0)
+                Text(m.best[i] > 1 ? "\(m.best[i])" : "NEW").font(heavy(12)).foregroundStyle(m.best[i] > 1 ? .white.opacity(0.7) : Color.lime)
+            }
+            .padding(.vertical, 12).padding(.horizontal, 14).frame(maxWidth: .infinity)
+            .background(Slant().fill(sel ? Color.amber.opacity(0.35) : Color.ink.opacity(0.6)).background(Slant().fill(Color.ink.opacity(0.5))))
+            .overlay(Slant().stroke(sel ? Color.gold : .white.opacity(0.15), lineWidth: sel ? 2.5 : 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Run, \(run.name)")
+    }
+
+    func stageCard(_ i: Int, _ k: Int) -> some View {
+        let locked = k > m.unlocked, sel = i == m.selected && !m.runSelected
         return Button { if !locked { m.game?.select(i) } } label: {
             VStack(spacing: 6) {
                 ZStack {
                     if locked { Image(systemName: "lock.fill").font(.system(size: 22, weight: .bold)).foregroundStyle(.white.opacity(0.4)) }
                     else if !m.grades[i].isEmpty { Text(m.grades[i]).font(heavy(30)).italic().foregroundStyle(gradeColor(m.grades[i])) }
-                    else { Text("\(i + 1)").font(heavy(30)).italic().foregroundStyle(.white) }
+                    else { Text("\(k + 1)").font(heavy(30)).italic().foregroundStyle(.white) }
                 }.frame(height: 36)
                 Text(m.stages[i].name.uppercased()).font(heavy(12)).foregroundStyle(.white.opacity(locked ? 0.4 : 1))
                     .lineLimit(1).minimumScaleFactor(0.7)
                 Text(m.best[i] > 1 ? "\(m.best[i])" : (locked ? "LOCKED" : "NEW")).font(.system(size: 11, weight: .bold, design: .rounded))
                     .foregroundStyle(.white.opacity(0.5))
             }
-            .padding(.vertical, 12).padding(.horizontal, 6).frame(maxWidth: .infinity)
+            .padding(.vertical, 9).padding(.horizontal, 6).frame(maxWidth: .infinity)
             .background(Slant().fill(sel ? Color.cobalt.opacity(0.55) : Color.ink.opacity(0.6)))
             .overlay(Slant().stroke(sel ? Color.sky : .white.opacity(0.15), lineWidth: sel ? 2.5 : 1))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Stage \(i + 1), \(m.stages[i].name)\(locked ? ", locked" : "")")
+        .accessibilityLabel("Stage \(k + 1), \(m.stages[i].name)\(locked ? ", locked" : "")")
     }
 }
 
@@ -161,6 +185,7 @@ struct HUDView: View {
                             .frame(maxWidth: .infinity)
                     } else {
                         HStack(spacing: 6) {
+                            if let s = m.runStep { Outlined(s: s, size: 12, color: .gold).fixedSize() }
                             GeometryReader { g in
                                 ZStack(alignment: .leading) {
                                     Capsule().fill(Color.ink.opacity(0.5))
@@ -178,6 +203,9 @@ struct HUDView: View {
             }.padding(.horizontal, 16).padding(.top, 4)
 
             Group {
+                if !m.build.isEmpty || m.armor > 0 {
+                    BuildStrip(items: m.build, armor: m.armor).padding(.horizontal, 16)
+                }
                 HStack {
                     Spacer()
                     if m.streak > 0 {
@@ -190,7 +218,9 @@ struct HUDView: View {
                 }.frame(height: 54).padding(.trailing, 20)
                 .animation(.spring(duration: 0.2), value: m.streak > 0)
                 Spacer()
-                if let h = m.hint {
+                if let c = m.choice {
+                    ChoiceView(row: c).transition(.move(edge: .bottom).combined(with: .opacity))
+                } else if let h = m.hint {
                     Text(h).font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(.white).multilineTextAlignment(.center)
                         .padding(.horizontal, 16).padding(.vertical, 10)
                         .background(Capsule().fill(Color.ink.opacity(0.65)))
@@ -201,10 +231,15 @@ struct HUDView: View {
             }.allowsHitTesting(false)
         }
         .animation(.easeOut(duration: 0.25), value: m.hint)
+        .animation(.easeOut(duration: 0.25), value: m.choice == nil)
         .overlay(alignment: .top) {
             if let b = m.banner { BannerView(b: b).id(b.id).padding(.top, 230).allowsHitTesting(false) }
+            else if let t = m.toast { ToastView(t: t).id(t.id).padding(.top, 150).allowsHitTesting(false) }
         }
         .animation(.easeOut(duration: 0.3), value: m.banner)
+        .animation(.easeOut(duration: 0.3), value: m.toast)
+        .overlay { if let c = m.carry { CarryView(c: c).transition(.opacity).allowsHitTesting(false) } }
+        .animation(.easeInOut(duration: 0.35), value: m.carry)
     }
 }
 
@@ -270,10 +305,13 @@ struct PauseView: View {
     var body: some View {
         Panel {
             Outlined(s: "PAUSED", size: 38)
+            if !m.build.isEmpty {
+                ScrollView { BuildList(items: m.build) }.frame(maxHeight: min(230, CGFloat(m.build.count) * 46))
+            }
             Toggles(m: m)
             Button("RESUME") { m.game?.resume() }.buttonStyle(ChunkyButton())
             HStack(spacing: 12) {
-                Button("RESTART") { m.game?.start(m.selected) }.buttonStyle(ChunkyButton(color: .cobalt, text: .white, size: 17))
+                Button("RESTART") { m.game?.restart() }.buttonStyle(ChunkyButton(color: .cobalt, text: .white, size: 17))
                 Button("QUIT") { m.game?.quit() }.buttonStyle(ChunkyButton(color: Color(hex: 0x46536B), text: .white, size: 17))
             }
         }
@@ -288,7 +326,11 @@ struct ResultsView: View {
         Panel {
             VStack(spacing: 0) {
                 Outlined(s: r.won ? "VICTORY" : "DEFEAT", size: 40, color: r.won ? .gold : .danger)
-                Text(m.stages[r.stage].name.uppercased()).font(heavy(13)).tracking(2).foregroundStyle(.white.opacity(0.6))
+                Text(r.title.uppercased()).font(heavy(13)).tracking(2).foregroundStyle(.white.opacity(0.6))
+                if r.isRun {
+                    Text(r.path.joined(separator: "  ›  ")).font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.5)).multilineTextAlignment(.center).padding(.top, 4)
+                }
             }
             if r.won {
                 HStack(spacing: 20) {
@@ -310,12 +352,18 @@ struct ResultsView: View {
             SquadChart(values: r.stats.timeline, color: r.won ? .sky : .danger).frame(height: 64)
             HStack {
                 stat("\(r.survivors)", "SAVED"); stat("\(r.stats.peak)", "PEAK")
-                stat("\(r.stats.kills)", "KILLS"); stat("\(r.stats.barrels)", "BARRELS")
+                stat("\(r.stats.kills)", "KILLS")
+                if r.isRun { stat("\(r.stats.reactions)", "COMBOS") } else { stat("\(r.stats.barrels)", "BARRELS") }
+            }
+            if !r.items.isEmpty {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(28), spacing: 4), count: min(9, r.items.count)), spacing: 4) {
+                    ForEach(r.items) { BuildChip(item: $0) }
+                }
             }
             if r.won && r.hasNext {
                 Button("NEXT STAGE") { m.game?.start(r.stage + 1) }.buttonStyle(ChunkyButton())
             } else {
-                Button(r.won ? "PLAY AGAIN" : "RETRY") { m.game?.start(r.stage) }.buttonStyle(ChunkyButton())
+                Button(r.won ? "PLAY AGAIN" : "RETRY") { m.game?.start(r.retry) }.buttonStyle(ChunkyButton())
             }
             HStack(spacing: 12) {
                 if r.won && r.hasNext { Button("REPLAY") { m.game?.start(r.stage) }.buttonStyle(ChunkyButton(color: .cobalt, text: .white, size: 17)) }
@@ -326,10 +374,13 @@ struct ResultsView: View {
     }
     var advice: String {
         let s = r.stats
-        let worst = max(s.lostToHorde, s.lostToBarrels, s.lostToGates, s.lostToBoss)
-        if worst == s.lostToBoss && worst > 0 { return "The boss crushed most of your squad. Leave the red lanes early and break its crane arm." }
+        let worst = max(s.lostToHorde, s.lostToBarrels, s.lostToGates, s.lostToBoss, s.lostToStrikes, s.sacrificed)
+        if worst == s.lostToStrikes && worst > 0 { return "Mortar fire cost you the most. Leave the red lanes before the shells land." }
+        if worst == s.sacrificed && worst > 0 { return "Sacrifice gates took too many soldiers. Trade only when your squad can spare them." }
+        if worst == s.lostToBoss && worst > 0 { return "The boss crushed most of your squad. Leave the red lanes early and aim for its glowing weak point." }
         if worst == s.lostToBarrels && worst > 0 { return "Unbroken barrels cost you the most. Commit to one target, or steer around it." }
         if worst == s.lostToGates && worst > 0 { return "Red gates drained your squad. Shoot them up to blue first, or take the safe gate." }
+        if r.isRun { return "The horde overran you at \(m.stages[r.stage].name). Look for perks and attachments that combo." }
         return "The horde overran you \(Int(r.progress * 100))% of the way in. Grab more troops and upgrades early."
     }
     func stat(_ v: String, _ l: String) -> some View {

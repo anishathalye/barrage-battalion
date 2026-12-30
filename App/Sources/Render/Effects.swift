@@ -47,6 +47,8 @@ struct FloatText {
 /// Screen-anchored places for callouts, so they never overlap the squad count or leave the screen.
 enum CalloutSlot { case banner, gain, loss }
 
+struct Bolt { var a: V3, b: V3; var c: V3; var life: Float; var seed: Float; var w: Float }
+
 struct Decal {
     var p: V3, r: Float, t: Float, life: Float, seed: Float, crack: Bool
 }
@@ -57,6 +59,7 @@ final class Effects {
     var corpses: [Corpse] = []
     var texts: [FloatText] = []
     var decals: [Decal] = []
+    var bolts: [Bolt] = []
     var rng = FXRandom()
     var shake: Float = 0
     /// Where the squad count sits this frame, in NDC.
@@ -70,7 +73,11 @@ final class Effects {
         parts.reserveCapacity(3000)
     }
 
-    func clear() { parts.removeAll(); debris.removeAll(); corpses.removeAll(); texts.removeAll(); decals.removeAll(); shake = 0 }
+    func clear() { parts.removeAll(); debris.removeAll(); corpses.removeAll(); texts.removeAll(); decals.removeAll(); bolts.removeAll(); shake = 0 }
+
+    func bolt(_ a: V3, _ b: V3, _ c: V3, w: Float = 0.5, life: Float = 0.16) {
+        if bolts.count < 24 { bolts.append(Bolt(a: a, b: b, c: c, life: life, seed: rng.r(0, 100), w: w)) }
+    }
 
     func add(_ p: Particle) { if parts.count < 3500 { parts.append(p) } }
 
@@ -196,6 +203,8 @@ final class Effects {
         corpses.removeAll { $0.t > 1.4 }
         for j in texts.indices { texts[j].t += dt }
         texts.removeAll { $0.t > $0.life }
+        for j in bolts.indices { bolts[j].life -= dt }
+        bolts.removeAll { $0.life <= 0 }
         for j in decals.indices { decals[j].t += dt }
         decals.removeAll { $0.t > $0.life }
     }
@@ -224,6 +233,11 @@ final class Effects {
                                : Frame.bill(q.p, s, q.c, a, q.shape, rot: q.rot, uv: V4(q.seed, 0, 0, 0))
             }
             if q.additive { f.add.append(spr) } else { f.alpha.append(spr) }
+        }
+        for b in bolts {
+            var s = Frame.axial((b.a + b.b) / 2, (b.b - b.a) / 2, b.w, b.c, sat(b.life * 10), .bolt)
+            s.uv.x = b.seed + floor(b.life * 25)
+            f.add.append(s)
         }
         for d in debris {
             let s = d.scale * sat(d.life * 4)

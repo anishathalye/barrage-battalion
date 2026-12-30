@@ -31,7 +31,7 @@ struct Instance {
     }
 }
 
-enum SpriteShape: Float { case glow, smoke, tracer, ring, blob, gate, hazard, glyph, rect, fire, star, marker, crack, beam, tether }
+enum SpriteShape: Float { case glow, smoke, tracer, ring, blob, gate, hazard, glyph, rect, fire, star, marker, crack, beam, tether, icon, bolt, lane, reticle }
 
 struct Sprite {
     var pos: V4, col: V4, ax: V4, uv: V4, ex: V4
@@ -90,6 +90,7 @@ final class Renderer {
     var meshList: [Mesh] = []
     let frame = Frame()
     let font: GlyphAtlas
+    var icons: IconAtlas?
 
     private var meshPSO, shadowPSO, skyPSO, roadPSO, waterPSO, spritePSO, textPSO: MTLRenderPipelineState
     private var prePSO, downPSO, upPSO, compPSO: MTLRenderPipelineState
@@ -188,6 +189,8 @@ final class Renderer {
         }
     }
 
+    func loadIcons(_ names: [String]) { icons = IconAtlas(device: device, queue: queue, names: names) }
+
     func mesh(_ n: String) -> Mesh {
         guard let m = meshes[n] else { fatalError("missing mesh \(n)") }
         return m
@@ -284,6 +287,7 @@ final class Renderer {
             e.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 2)
             e.setFragmentTexture(shadowMap, index: 0)
             e.setFragmentTexture(font.texture, index: 1)
+            e.setFragmentTexture(icons?.texture ?? font.texture, index: 2)
             e.setCullMode(.none)
             e.setFrontFacing(.counterClockwise)
             e.setDepthStencilState(depthWrite)
@@ -333,6 +337,7 @@ final class Renderer {
                 e.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 2)
                 e.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 2)
                 e.setFragmentTexture(font.texture, index: 1)
+                e.setFragmentTexture(icons?.texture ?? font.texture, index: 2)
                 e.setVertexBuffer(sbuf, offset: rText.0 * sstride, index: 1)
                 e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: rText.1)
             }

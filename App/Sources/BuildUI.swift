@@ -1,0 +1,305 @@
+import SwiftUI
+
+/// How one build item is presented, shared by the HUD and the 3D scene.
+struct BuildItem: Equatable, Identifiable {
+    var id: String
+    var kind: BuildKind
+    var name: String
+    var desc: String
+    var icon: String
+    var hex: UInt32
+
+    var color: Color { Color(hex: hex) }
+    var tint: V3 { rgb(hex) }
+    var kindName: String {
+        switch kind {
+        case .attachment: return "ATTACHMENT"
+        case .perk: return "PERK"
+        case .support: return "SUPPORT"
+        }
+    }
+
+    static func hex(_ k: AttachmentKind) -> UInt32 {
+        switch k {
+        case .incendiary: return 0xFF7A1A
+        case .cryo: return 0x7FE3FF
+        case .shock: return 0xC58BFF
+        case .ricochet: return 0x6BF0A8
+        case .split: return 0xFFE066
+        case .impact: return 0xFF5C8A
+        }
+    }
+
+    init(_ c: Content, _ kind: BuildKind, _ i: Int) {
+        self.kind = kind
+        switch kind {
+        case .attachment:
+            let d = c.attachmentDefs[i]
+            (id, name, desc, icon, hex) = (d.id, d.name, d.desc, d.icon, BuildItem.hex(d.kind))
+        case .perk:
+            let d = c.perkDefs[i]
+            (id, name, desc, icon, hex) = (d.id, d.name, d.desc, d.icon, 0xFFC83A)
+        case .support:
+            let d = c.supportDefs[i]
+            (id, name, desc, icon, hex) = (d.id, d.name, d.desc, d.icon, d.slot == .front ? 0x8FB8FF : 0x3DF5E0)
+        }
+    }
+
+    init?(_ c: Content, _ r: RewardDef?) {
+        guard let r = r else { return nil }
+        if let i = r.attachment.flatMap({ c.attachmentIndex($0) }) { self.init(c, .attachment, i) }
+        else if let i = r.perk.flatMap({ c.perkIndex($0) }) { self.init(c, .perk, i) }
+        else if let i = r.support.flatMap({ c.supportIndex($0) }) { self.init(c, .support, i) }
+        else { return nil }
+    }
+
+    static func all(_ sim: Simulation) -> [BuildItem] {
+        let c = sim.content
+        return sim.supports.map { BuildItem(c, .support, $0.def) } + sim.attachments.map { BuildItem(c, .attachment, $0) }
+            + sim.perks.map { BuildItem(c, .perk, $0) }
+    }
+}
+
+
+struct ChoiceCard: Equatable, Identifiable {
+    var id: Int
+    var tag: String
+    var name: String
+    var desc: String
+    var icon: String
+    var hex: UInt32
+    var note: String?
+    var cost: String?
+    var threat = 0
+}
+
+struct ChoiceRow: Equatable {
+    var title: String
+    var cards: [ChoiceCard]
+    var selected: Int
+}
+
+func threatHex(_ t: Int) -> UInt32 { t >= 3 ? 0xFF4A3A : (t == 2 ? 0xFFB020 : 0x5CE08A) }
+
+extension ChoiceRow {
+    init?(_ sim: Simulation) {
+        let row = sim.upcomingChoice
+        guard !row.isEmpty, let sel = sim.choiceIndex(row) else { return nil }
+        let c = sim.content
+        selected = sel
+        let first = row.compactMap { BuildItem(c, $0.reward) }.first
+        if row.contains(where: { $0.route >= 0 }) { title = "CHOOSE YOUR ROUTE" }
+        else if row.contains(where: { $0.sacrifice > 0 }) { title = "MAKE A TRADE?" }
+        else if sim.exiting { title = "SPOILS OF WAR" }
+        else { title = "CHOOSE " + (first?.kind == .attachment ? "AN ATTACHMENT" : "A " + (first?.kindName ?? "REWARD")) }
+        cards = row.map { g in
+            if g.route >= 0 {
+                let s = c.stages[g.route]
+                let r = s.route
+                return ChoiceCard(id: g.id, tag: (r?.threat ?? 1) >= 3 ? "ELITE ROUTE" : "ROUTE", name: s.name, desc: r?.threatText ?? s.subtitle,
+                                  icon: (r?.threat ?? 1) >= 3 ? "exclamationmark.triangle.fill" : "arrow.triangle.turn.up.right.diamond.fill",
+                                  hex: threatHex(r?.threat ?? 1), note: r?.rewardText, threat: r?.threat ?? 1)
+            }
+            var cost: String?
+            if g.sacrifice > 0 {
+                var gg = g
+                gg.sacrifice *= 1 - sim.perkPower(.bloodPact)
+                cost = "COSTS \(sim.count - gg.apply(sim.count)) SOLDIERS"
+            }
+            if let item = BuildItem(c, g.reward) {
+                var note = g.reward.flatMap { sim.synergy($0) }.map { "COMBO: \($0)" }
+                if note == nil, item.kind == .attachment, sim.attachments.count >= (sim.rules.maxAttachments ?? 3), let o = sim.attachments.first {
+                    note = "REPLACES " + c.attachmentDefs[o].name.uppercased()
+                }
+                return ChoiceCard(id: g.id, tag: cost == nil ? item.kindName : "SACRIFICE", name: item.name, desc: item.desc, icon: item.icon,
+                                  hex: cost == nil ? item.hex : 0xE0409A, note: note, cost: cost)
+            }
+            if let r = g.reward {
+                var name = "Supplies", desc = "A boost for the rest of the run.", icon = "shippingbox.fill"
+                if let d = r.damage { name = "+\(Int((d * 100).rounded()))% Damage"; desc = "Every shot hits harder for the rest of the run."; icon = "scope" }
+                else if let d = r.fireRate { name = "+\(Int((d * 100).rounded()))% Fire Rate"; desc = "Every soldier fires faster for the rest of the run."; icon = "gauge.with.dots.needle.100percent" }
+                else if let t = r.troops { name = "+\(t) Soldiers"; desc = "Reinforcements join your squad."; icon = "person.2.fill" }
+                else if let w = r.weapon.flatMap({ c.weaponIndex($0) }) { name = c.weapons[w].name; desc = "New weapons for the whole squad."; icon = "scope" }
+                return ChoiceCard(id: g.id, tag: cost == nil ? "SUPPLY" : "SACRIFICE", name: name, desc: desc, icon: icon,
+                                  hex: cost == nil ? 0x7CFF4F : 0xE0409A, note: sim.synergy(r).map { "COMBO: \($0)" }, cost: cost)
+            }
+            let delta = g.apply(sim.count) - sim.count
+            return ChoiceCard(id: g.id, tag: "SAFE", name: (delta >= 0 ? "+" : "") + "\(delta) Soldiers", desc: "Keep your squad together.",
+                              icon: "person.2.fill", hex: 0x35B6FF)
+        }
+    }
+}
+
+struct ChoiceView: View {
+    let row: ChoiceRow
+    var body: some View {
+        VStack(spacing: 8) {
+            Outlined(s: row.title, size: 17, color: .gold).tracking(1.5)
+            HStack(alignment: .bottom, spacing: 8) {
+                ForEach(Array(row.cards.enumerated()), id: \.element.id) { i, card in
+                    cardView(card, on: i == row.selected)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 10).padding(.bottom, 4)
+        .animation(.spring(duration: 0.2), value: row.selected)
+    }
+
+    func cardView(_ c: ChoiceCard, on: Bool) -> some View {
+        let col = Color(hex: c.hex)
+        let narrow = row.cards.count > 2
+        return VStack(spacing: 5) {
+            Text(c.tag).font(heavy(9)).tracking(1).foregroundStyle(col).lineLimit(1).minimumScaleFactor(0.7)
+            Image(systemName: c.icon).font(.system(size: narrow ? 22 : 26, weight: .bold)).foregroundStyle(col).frame(height: 30)
+            Text(c.name.uppercased()).font(heavy(narrow ? 13 : 16)).foregroundStyle(.white)
+                .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75)
+            if c.threat > 0 {
+                HStack(spacing: 3) {
+                    ForEach(0..<3, id: \.self) { k in
+                        Image(systemName: "flame.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(k < c.threat ? col : .white.opacity(0.2))
+                    }
+                }
+            }
+            if let cost = c.cost { Text(cost).font(heavy(11)).foregroundStyle(Color(hex: 0xFF6B6B)).lineLimit(1).minimumScaleFactor(0.7) }
+            Text(c.desc).font(.system(size: narrow ? 11 : 12.5, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.85))
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if let n = c.note {
+                Text(n).font(heavy(c.threat > 0 ? 11 : 10)).foregroundStyle(c.threat > 0 ? Color.gold : Color.ink)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .background(Slant(k: 4).fill(c.threat > 0 ? Color.gold.opacity(0.15) : col))
+            }
+        }
+        .padding(.horizontal, 7).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Slant(k: 10).fill(LinearGradient(colors: [col.opacity(on ? 0.4 : 0.12), Color.ink.opacity(0.92)], startPoint: .top, endPoint: .bottom))
+            .background(Slant(k: 10).fill(Color.ink.opacity(0.8))))
+        .overlay(Slant(k: 10).stroke(on ? col : .white.opacity(0.18), lineWidth: on ? 3 : 1))
+        .shadow(color: on ? col.opacity(0.6) : .clear, radius: 10)
+        .scaleEffect(on ? 1.03 : 0.95, anchor: .bottom)
+        .opacity(on ? 1 : 0.72)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct BuildChip: View {
+    let item: BuildItem
+    var size: CGFloat = 28
+    var body: some View {
+        Image(systemName: item.icon).font(.system(size: size * 0.5, weight: .bold)).foregroundStyle(item.color)
+            .frame(width: size, height: size)
+            .background(Slant(k: 6).fill(Color.ink.opacity(0.7)))
+            .overlay(Slant(k: 6).stroke(item.color.opacity(0.8), lineWidth: 1.5))
+            .accessibilityLabel(item.name)
+    }
+}
+
+struct BuildStrip: View {
+    let items: [BuildItem]
+    var armor: Int
+    var body: some View {
+        let size: CGFloat = items.count > 9 ? 24 : 28
+        return HStack(spacing: items.count > 9 ? 2 : 4) {
+            ForEach(items) { BuildChip(item: $0, size: size).transition(.scale(scale: 2).combined(with: .opacity)) }
+            if armor > 0 {
+                HStack(spacing: 3) {
+                    Image(systemName: "shield.fill").font(.system(size: 12, weight: .bold))
+                    Text("\(armor)").font(heavy(13)).monospacedDigit()
+                }
+                .foregroundStyle(Color(hex: 0xB8D4FF)).padding(.horizontal, 7).frame(height: size).fixedSize()
+                .background(Slant(k: 6).fill(Color.ink.opacity(0.7)))
+            }
+            Spacer(minLength: 0)
+        }
+        .animation(.spring(duration: 0.4, bounce: 0.5), value: items)
+    }
+}
+
+struct Toast: Equatable { var item: BuildItem; var sub: String; var id: Int }
+
+struct ToastView: View {
+    let t: Toast
+    @State private var on = false
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: t.item.icon).font(.system(size: 26, weight: .bold)).foregroundStyle(t.item.color).frame(width: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t.sub).font(heavy(10)).tracking(1.2).foregroundStyle(t.item.color)
+                Text(t.item.name.uppercased()).font(heavy(20)).italic().foregroundStyle(.white)
+                Text(t.item.desc).font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.8))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12).frame(maxWidth: 320)
+        .background(Slant(k: 10).fill(Color.ink.opacity(0.85)))
+        .overlay(Slant(k: 10).stroke(t.item.color, lineWidth: 2))
+        .scaleEffect(on ? 1 : 0.6).opacity(on ? 1 : 0)
+        .onAppear { withAnimation(.spring(duration: 0.35, bounce: 0.45)) { on = true } }
+        .transition(.opacity)
+    }
+}
+
+/// Full list of the build, for the pause screen and the stage transition.
+struct BuildList: View {
+    let items: [BuildItem]
+    var detail = true
+    var body: some View {
+        VStack(alignment: .leading, spacing: detail ? 8 : 5) {
+            ForEach(items) { it in
+                HStack(alignment: .center, spacing: 10) {
+                    BuildChip(item: it, size: detail ? 30 : 26)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 6) {
+                            Text(it.name.uppercased()).font(heavy(13)).foregroundStyle(.white)
+                            Text(it.kindName).font(heavy(9)).foregroundStyle(it.color)
+                        }
+                        if detail {
+                            Text(it.desc).font(.system(size: 11.5, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.7))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+    }
+}
+
+struct StageCarry: Equatable {
+    var title: String
+    var stage: String
+    var squad: Int
+    var weapon: String
+    var items: [BuildItem]
+}
+
+struct CarryView: View {
+    let c: StageCarry
+    var body: some View {
+        ZStack {
+            Color.ink.opacity(0.82).ignoresSafeArea()
+            VStack(spacing: 16) {
+                VStack(spacing: 2) {
+                    Text(c.stage).font(heavy(14)).tracking(3).foregroundStyle(Color.gold)
+                    Outlined(s: c.title, size: 40).lineLimit(1).minimumScaleFactor(0.5)
+                }
+                HStack(spacing: 18) {
+                    Label("\(c.squad)", systemImage: "person.3.fill")
+                    Label(c.weapon.uppercased(), systemImage: "scope")
+                }.font(heavy(15)).foregroundStyle(Color.sky)
+                if !c.items.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("CARRYING OVER").font(heavy(11)).tracking(2).foregroundStyle(.white.opacity(0.6))
+                        BuildList(items: c.items, detail: c.items.count <= 5)
+                    }
+                    .padding(16).frame(maxWidth: 320)
+                    .background(Slant(k: 14).fill(Color.white.opacity(0.06)))
+                    .overlay(Slant(k: 14).stroke(.white.opacity(0.15)))
+                }
+            }.padding(24)
+        }
+    }
+}
