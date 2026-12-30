@@ -6,6 +6,7 @@ import math, os, random, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from meshkit import Model, M, hexc, shade, mix, save
 import bmesh
+import models_bosses, models_units, models_props
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 models = []
@@ -654,7 +655,6 @@ zombie('shambler_lod', 'shambler', 0, lod=True)
 zombie('sprinter', 'sprinter', 0)
 zombie('bloater', 'bloater', 0)
 boss('wrecker', 0)
-boss('foreman', 1)
 drum('drum', '#6B5A48', '#3A3430')
 drum('drum_bomb', '#C99A1E', '#E8C040', bomb=True)
 tire()
@@ -666,5 +666,9 @@ tower()
 cables()
 clutter()
 skyline()
+for mod in (models_bosses, models_units, models_props):
+    for name, build, ao in mod.MODELS:
+        dist, rays, ground, strength = (tuple(ao) + (12, True, 0.75)[len(ao) - 1:]) if ao else (0, 0, True, 0)
+        done(build(), dist, rays, ground, strength)
 os.makedirs(os.path.join(ROOT, 'App', 'Resources'), exist_ok=True)
 save(models, os.path.join(ROOT, 'App', 'Resources', 'models.bin'))
