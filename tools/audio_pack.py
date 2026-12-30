@@ -409,7 +409,7 @@ def check():
             others = max(abs(s[j * bar] - s[j * bar - 1]) for j in range(1, audio_music2.BARS))
             if seam > max(others, np.percentile(np.abs(np.diff(s)), 99)): bad.append(f'{track}_music{i}: seam jump {seam:.4f}')
         if peak(0.6 * sum(stems)) >= 1.0: bad.append(f'{track}: sum clips at in-game gain')
-        return bad
+    return bad
 
 
 def pcm(x): return np.round(np.clip(x, -1, 1) * 32767).astype('<i2').tobytes()

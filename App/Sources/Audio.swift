@@ -158,14 +158,20 @@ final class Audio {
 
     func has(_ name: String) -> Bool { sounds[name] != nil || variants[name] != nil }
 
-    /// The current track's version of a stinger such as "win", when it has one.
-    func stinger(_ name: String) -> String { has(track + "_" + name) ? track + "_" + name : name }
+    /// The region's track. Stingers follow it even while boss music plays.
+    var region = ""
+
+    /// The current region's version of a stinger such as "win", when it has one.
+    func stinger(_ name: String) -> String {
+        let key = region + "_" + name
+        return has(key) ? key : name
+    }
 
     /// Switches to a region's music. Tracks decode in the background and the current one plays until then.
     func select(track name: String) {
         guard name != track else { return }
         track = name
-        if let t = tracks[name] { swap(t); return }
+        if let t = tracks[name] { swap(t, name); return }
         guard !loading.contains(name) else { return }
         loading.insert(name)
         let rate = Double(sampleRate)
@@ -175,17 +181,30 @@ final class Audio {
                 self.loading.remove(name)
                 guard t.count == 3 else { t.forEach { $0.buf.deallocate() }; return }
                 self.tracks[name] = t
-                if self.track == name { self.swap(t) }
+                if self.track == name { self.swap(t, name) } else { self.release(keeping: self.playing) }
             }
         }
     }
 
-    private func swap(_ t: [Sound]) {
+    private var playing = ""
+
+    private func swap(_ t: [Sound], _ name: String) {
         os_unfair_lock_lock(lock)
         stems = t
         stemPos = 0
         for i in stemGain.indices { stemGain[i] = 0 }
         os_unfair_lock_unlock(lock)
+        let old = playing
+        playing = name
+        release(keeping: old)
+    }
+
+    /// Each decoded track holds about 23 MB, so only the current one and the one before it stay.
+    private func release(keeping other: String) {
+        for (k, t) in tracks where !k.isEmpty && k != playing && k != other && k != track {
+            t.forEach { $0.buf.deallocate() }
+            tracks[k] = nil
+        }
     }
 
     /// Decodes one stem, trimmed or padded so all stems of a track loop together.
