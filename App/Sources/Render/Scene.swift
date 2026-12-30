@@ -5,19 +5,25 @@ import Foundation
 
 struct Look {
     var sunDir: V3, sun: V3, sky: V3, ground: V3, fog: V3, fogDensity: Float, exposure: Float
+    /// Sky photograph index, share of its own color, contrast, and gain.
+    var photo = 0, chroma: Float = 0.6, contrast: Float = 0.8, gain = V3(1, 1, 1)
     static let all: [Look] = [
         // Bright midday
         Look(sunDir: normalize(V3(-0.5, 0.8, 0.4)), sun: V3(2.8, 2.6, 2.3), sky: V3(0.5, 0.62, 0.85), ground: V3(0.3, 0.28, 0.26),
-             fog: V3(0.26, 0.4, 0.62), fogDensity: 0.0025, exposure: 0.95),
+             fog: V3(0.26, 0.4, 0.62), fogDensity: 0.0025, exposure: 0.95,
+             photo: 0, chroma: 0.7, contrast: 0.8, gain: V3(1.1, 1.1, 1.1)),
         // Golden afternoon
         Look(sunDir: normalize(V3(0.6, 0.65, 0.4)), sun: V3(3.0, 2.3, 1.6), sky: V3(0.5, 0.55, 0.75), ground: V3(0.33, 0.27, 0.22),
-             fog: V3(0.5, 0.33, 0.3), fogDensity: 0.0025, exposure: 0.97),
+             fog: V3(0.5, 0.33, 0.3), fogDensity: 0.0025, exposure: 0.97,
+             photo: 1, chroma: 0.6, contrast: 0.8, gain: V3(1.25, 1.0, 0.8)),
         // Stormy dusk
         Look(sunDir: normalize(V3(-0.55, 0.7, 0.4)), sun: V3(2.3, 1.8, 1.6), sky: V3(0.45, 0.5, 0.8), ground: V3(0.26, 0.24, 0.3),
-             fog: V3(0.2, 0.18, 0.36), fogDensity: 0.003, exposure: 1.1),
+             fog: V3(0.2, 0.18, 0.36), fogDensity: 0.003, exposure: 1.1,
+             photo: 2, chroma: 0.4, contrast: 1.0, gain: V3(1, 0.95, 1.2)),
         // Smoke-choked red sky over the elite routes
         Look(sunDir: normalize(V3(0.5, 0.7, 0.45)), sun: V3(2.7, 1.75, 1.25), sky: V3(0.55, 0.45, 0.55), ground: V3(0.32, 0.22, 0.2),
-             fog: V3(0.42, 0.16, 0.12), fogDensity: 0.0035, exposure: 1.08),
+             fog: V3(0.42, 0.16, 0.12), fogDensity: 0.0035, exposure: 1.08,
+             photo: 1, chroma: 0.15, contrast: 1.0, gain: V3(1.4, 0.7, 0.5)),
     ]
 }
 
@@ -66,6 +72,7 @@ final class SceneRenderer {
     let supportMesh: [Mesh]
     let cage, rwPerk, rwAttach, gantry, divider, shell, ice: Mesh?
     let clutter: [Mesh]
+    let soldierScale: Float
 
     static let blue = rgb(0x35B6FF), red = rgb(0xFF3B30), amber = rgb(0xFFB020), lime = rgb(0x7CFF4F), gold = rgb(0xFFC83A)
 
@@ -94,6 +101,8 @@ final class SceneRenderer {
         cage = r.meshes["cage"]; rwPerk = r.meshes["rw_perk"]; rwAttach = r.meshes["rw_attach"]
         gantry = r.meshes["gantry"]; divider = r.meshes["divider"]; shell = r.meshes["shell"]; ice = r.meshes["ice"]
         clutter = ["barrier", "car_wreck", "pallet"].compactMap { r.meshes[$0] }
+        let widest = soldierMesh.map { $0.size.x }.max() ?? 1
+        soldierScale = min(1.1, c.rules.bodySpacing * 0.84 / max(0.1, widest))
         r.loadIcons(c.attachmentDefs.map { $0.icon } + c.perkDefs.map { $0.icon } + c.supportDefs.map { $0.icon } + SceneRenderer.extraIcons)
         for m in bldgs + hills + [ship, boat, cables, tower] { m.castsShadow = false }
         reset(sim)
@@ -216,7 +225,7 @@ final class SceneRenderer {
                 lossAccum += 1
                 hurt = min(0.6, hurt + 0.08)
                 if cause != .gate && (lossAccum < 4 || fx.rng.f() < 0.3) {
-                    fx.corpse(soldierLOD[sim.weapon], W(x, 0, z), yaw: 0, scale: 0.95, force: cause == .slam || cause == .strike ? 7 : 2, tint: V3(1, 1, 1), back: 1)
+                    fx.corpse(soldierLOD[sim.weapon], W(x, 0, z), yaw: 0, scale: soldierScale, force: cause == .slam || cause == .strike ? 7 : 2, tint: V3(1, 1, 1), back: 1)
                 }
             case let .squadGrew(n):
                 countPop = 1
@@ -338,7 +347,7 @@ final class SceneRenderer {
         if menuMode {
             // Frames the squad in the gap between the title and the stage cards.
             let a = sin(time * 0.15) * 0.35
-            return (W(sim.squadX * 0.5 + sin(a) * 8, 12, sim.squadZ - 13), W(sim.squadX * 0.5, 0, sim.squadZ + 2.5))
+            return (W(sim.squadX * 0.5 + sin(a) * 8, 13, sim.squadZ - 14), W(sim.squadX * 0.5, 0, sim.squadZ - 2.5))
         }
         let z = zoom
         // While choice cards fill the bottom of the screen, the squad rides higher in frame.
@@ -423,6 +432,10 @@ final class SceneRenderer {
         u.shadowMat = ortho(l: -26, r: 26, b: -26, t: 26, n: 10, f: 120) * lview
         u.sunDir = V4(look.sunDir, 0); u.sunColor = V4(look.sun, 0); u.skyColor = V4(look.sky, 0)
         u.groundColor = V4(look.ground, 0); u.fogColor = V4(look.fog, look.fogDensity)
+        // The bright side of the photograph sits ahead of the camera, leaning toward the sun.
+        let ahead = atan2(look.sunDir.x * 0.5, 1) / (2 * .pi)
+        u.env = V4(Float(look.photo), r.textures.sunAzimuth[look.photo] - ahead, look.chroma, look.contrast)
+        u.envTint = V4(look.gain, 0)
         f.u = u
         f.road = V4(-5.6, 5.6, -(sim.squadZ - 30), -(sim.squadZ + 600))
         f.water = V4(-1500, 1500, -(sim.squadZ - 200), -(sim.squadZ + 1500))
@@ -511,7 +524,7 @@ final class SceneRenderer {
         guard n > 0 else { return }
         let mesh = soldierMesh[sim.weapon]
         // Bodies stay narrower than the formation spacing, so neighbours never overlap.
-        let scale: Float = 1.15 - 0.15 * sat(Float(n - 4) / 14)
+        let scale = soldierScale
         let moving = squadMoving
         let strafe = abs(sim.squadVX) > 1.5
         let cheer = sim.outcome == .won && !sim.continuesRun
@@ -798,7 +811,7 @@ final class SceneRenderer {
         }
 
         guard b.mode != .dead, !menuMode else { return }
-        let top = W(b.x, height * sc, b.z)
+        let top = W(b.x, height + 0.4, b.z)
         let frac = sat(b.hp / b.maxHP)
         bar(top, w: 3.2, h: 0.32, frac: frac, c: (b.exposed ? SceneRenderer.gold : SceneRenderer.red) * 1.2)
         r.font.draw("\(Int(ceil(b.hp)))", at: top + V3(0, 1.2, 0), h: 2.2, color: b.exposed ? SceneRenderer.gold * 1.5 : V3(1, 0.3, 0.22), into: &f.text)
@@ -807,7 +820,7 @@ final class SceneRenderer {
             let hit = sat(1 - Float(sim.tick - b.weakLastHit) / 8)
             let on = abs(sim.squadX - (b.x + b.weakX)) < wr
             let c = V3(1.0, 0.25, 0.75)
-            let p = W(wx, height * 0.55 * sc, b.z - 2.4)
+            let p = W(wx, height * 0.55, b.z - 2.4)
             let s = 1.25 + sin(time * 8) * 0.1 + hit * 0.2
             f.add.append(Frame.bill(p, 2.0 + hit, c * 2, 0.6 + hit * 0.4, .glow))
             f.text.append(Sprite(pos: V4(p, s), col: V4(on ? V3(1, 0.95, 0.6) : V3(1, 0.3, 0.8), 1), ax: V4(s, 0, 0, SpriteShape.reticle.rawValue), uv: V4(), ex: V4(0, 4, 0, 0)))

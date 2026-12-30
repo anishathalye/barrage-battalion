@@ -347,7 +347,7 @@ final class Game: NSObject, MTKViewDelegate {
         lastT = now
         if model.screen != .paused { update(real) }
         let sz = view.drawableSize
-        scene.hideText = model.screen == .results || model.screen == .paused || model.carry != nil
+        scene.hideText = model.screen == .menu || model.screen == .results || model.screen == .paused || model.carry != nil
         scene.choiceK = model.choice == nil ? 0 : 1
         scene.fx.bannerY = model.choice != nil ? 0.55 : (model.hint == nil ? -0.84 : -0.7)
         scene.render(aspect: Float(sz.width / max(1, sz.height)))
@@ -439,7 +439,7 @@ final class Game: NSObject, MTKViewDelegate {
         if groanT <= 0 {
             groanT = Float.random(in: 1.2...3)
             if let e = sim.enemies.first(where: { $0.active && $0.z - sim.squadZ < 28 }) {
-                audio.play(audio.pick("groan", 2), vol: 0.12, jitter: 0.2, pan: e.x / 6)
+                audio.play("groan", vol: 0.12, jitter: 0.2, pan: e.x / 6)
             }
         }
         if let b = sim.boss, b.mode == .idle || b.mode == .recover {
@@ -473,23 +473,23 @@ final class Game: NSObject, MTKViewDelegate {
             case let .shot(x, _, w):
                 let pan = x / 8
                 switch content.weapons[w].id {
-                case "minigun": audio.play(audio.pick("mini", 2), vol: 0.16 - crowd * 0.05, jitter: 0.08, pan: pan, gap: 0.055, group: "shot")
+                case "minigun": audio.play("mini", vol: 0.16 - crowd * 0.05, jitter: 0.08, pan: pan, gap: 0.055, group: "shot")
                 case "rocket": audio.play("rocket", vol: 0.3 - crowd * 0.12, jitter: 0.12, pan: pan, gap: 0.12, group: "shot")
-                default: audio.play(audio.pick("rifle", 3), vol: 0.22 - crowd * 0.08, jitter: 0.08, pan: pan, gap: 0.075, group: "shot")
+                default: audio.play("rifle", vol: 0.22 - crowd * 0.08, jitter: 0.08, pan: pan, gap: 0.075, group: "shot")
                 }
             case let .hitEnemy(x, _):
-                audio.play(audio.pick("hit", 2), vol: 0.18, jitter: 0.2, pan: x / 8, gap: 0.08, group: "hit")
+                audio.play("hit", vol: 0.18, jitter: 0.2, pan: x / 8, gap: 0.08)
             case let .enemyDied(_, x, _, _, _):
-                audio.play(audio.pick("kill", 3), vol: 0.3, jitter: 0.2, pan: x / 8, gap: 0.07, group: "kill")
+                audio.play("kill", vol: 0.3, jitter: 0.2, pan: x / 8, gap: 0.07)
             case let .explosion(x, _, _, big):
                 if big { audio.play("bigboom", vol: 0.6, jitter: 0.1, pan: x / 8, gap: 0.15); haptics.slam() }
-                else { audio.play(audio.pick("boom", 2), vol: 0.22, jitter: 0.15, pan: x / 8, gap: 0.14, group: "boom") }
+                else { audio.play("boom", vol: 0.22, jitter: 0.15, pan: x / 8, gap: 0.14) }
             case let .hitBarrel(id, x, _):
                 let tires = sim.barrels.first { $0.id == id }?.style == .tires
-                audio.play(tires ? "thud" : audio.pick("clang", 2), vol: tires ? 0.25 : 0.3, jitter: 0.15, pan: x / 8, gap: 0.09, group: "barrel")
+                audio.play(tires ? "thud" : "clang", vol: tires ? 0.25 : 0.3, jitter: 0.15, pan: x / 8, gap: 0.09, group: "barrel")
             case let .barrelBroken(b):
                 audio.play(b.style == .tires ? "tires" : "drum", vol: 0.5, pan: b.x / 8)
-                if b.style != .bomb { audio.play("powerup", vol: 0.6, delay: 0.1); haptics.success() }
+                if b.style != .bomb && !b.reward.isBuild { audio.play("powerup", vol: 0.6, delay: 0.1); haptics.success() }
             case .barrelForfeited: break
             case .barrelCrash:
                 audio.play("crash", vol: 0.45); haptics.slam()
@@ -562,7 +562,7 @@ final class Game: NSObject, MTKViewDelegate {
                 if content.supportDefs[def].heavy == true { audio.play("cannon", vol: 0.45, jitter: 0.08, pan: x / 8); haptics.tap(0.5) }
                 else { audio.play("zap", vol: 0.22, pitch: 0.8, jitter: 0.1, pan: x / 8, gap: 0.1, group: "hero") }
             case .armorHit:
-                audio.play(audio.pick("clang", 2), vol: 0.3, pitch: 0.7, gap: 0.15, group: "armor")
+                audio.play("clang", vol: 0.3, pitch: 0.7, gap: 0.15, group: "armor")
             case .perkTriggered:
                 audio.play("flip", vol: 0.5, pitch: 1.2); haptics.hit()
             case .strikeWarning:

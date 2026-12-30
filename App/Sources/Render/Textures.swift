@@ -1,0 +1,66 @@
+import Metal
+import CoreGraphics
+import ImageIO
+import Foundation
+
+/// Surface detail and sky photographs baked by tools/build_textures.py.
+final class TexturePack {
+    let detail: MTLTexture
+    let skies: MTLTexture
+    let sunAzimuth: [Float]
+
+    init(device: MTLDevice, queue: MTLCommandQueue) {
+        let data = try! Data(contentsOf: Bundle.main.url(forResource: "textures", withExtension: "bin")!)
+        var o = 4
+        func u32() -> Int {
+            defer { o += 4 }
+            return Int(data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: o, as: UInt32.self) })
+        }
+        func f32() -> Float {
+            defer { o += 4 }
+            return data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: o, as: Float.self) }
+        }
+        func pixels(_ w: Int, _ h: Int) -> [UInt8] {
+            let len = u32()
+            let blob = data.subdata(in: o..<o + len); o += len
+            let src = CGImageSourceCreateWithData(blob as CFData, nil)!
+            let img = CGImageSourceCreateImageAtIndex(src, 0, nil)!
+            var px = [UInt8](repeating: 255, count: w * h * 4)
+            px.withUnsafeMutableBytes { buf in
+                // Drawing in the image's own color space keeps the stored values untouched.
+                let space = img.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpaceCreateDeviceRGB()
+                let c = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+                c.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+            return px
+        }
+        func array(_ f: MTLPixelFormat, _ w: Int, _ h: Int, _ n: Int) -> MTLTexture {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: f, width: w, height: h, mipmapped: true)
+            d.textureType = .type2DArray; d.arrayLength = n
+            return device.makeTexture(descriptor: d)!
+        }
+        let n = u32(), layers = u32(), sw = u32(), sh = u32(), count = u32()
+        sunAzimuth = (0..<count).map { _ in f32() }
+
+        detail = array(.rgba8Unorm, n, n, layers)
+        for i in 0..<layers {
+            detail.replace(region: MTLRegionMake2D(0, 0, n, n), mipmapLevel: 0, slice: i, withBytes: pixels(n, n),
+                           bytesPerRow: n * 4, bytesPerImage: n * n * 4)
+        }
+        // Skies are expanded to linear light here so their mipmaps blur correctly.
+        let lut: [Float16] = (0..<256).map { v in
+            let e = Float(v) / 255, t = min(e * e, 0.94)
+            return Float16(t / (1 - t))
+        }
+        skies = array(.rgba16Float, sw, sh, count)
+        for i in 0..<count {
+            let px = pixels(sw, sh).map { lut[Int($0)] }
+            skies.replace(region: MTLRegionMake2D(0, 0, sw, sh), mipmapLevel: 0, slice: i, withBytes: px,
+                          bytesPerRow: sw * 8, bytesPerImage: sw * sh * 8)
+        }
+        let cb = queue.makeCommandBuffer()!, b = cb.makeBlitCommandEncoder()!
+        b.generateMipmaps(for: detail); b.generateMipmaps(for: skies)
+        b.endEncoding(); cb.commit()
+    }
+}

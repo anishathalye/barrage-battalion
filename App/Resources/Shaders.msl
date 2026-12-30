@@ -14,6 +14,8 @@ struct Uniforms {
     float4 groundColor;
     float4 fogColor;   // w = density
     float4 params;     // x = scroll, y = exposure, z = flash, w = shadow texel
+    float4 env;        // x = sky photo, y = azimuth shift, z = share of the photo's own color, w = contrast
+    float4 envTint;    // rgb = gain on the sky photo
 };
 
 struct VIn {
@@ -167,6 +169,23 @@ float3 skyGrad(float3 d, constant Uniforms& u) {
     return col;
 }
 
+constexpr sampler envSamp(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge);
+constexpr sampler tileSamp(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
+
+float luma(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
+
+/// Photographed sky, graded toward the look's own gradient.
+float3 skyEnv(float3 d, float lod, constant Uniforms& u, texture2d_array<float> skies) {
+    float2 uv = float2(atan2(d.x, -d.z) / (2 * PI) + u.env.y, 1 - asin(clamp(d.y, 0.0, 1.0)) / (PI / 2));
+    uv.y = clamp(uv.y, 0.01, 0.985);
+    float3 p = skies.sample(envSamp, uv, uint(u.env.x), level(lod)).rgb;
+    float l = luma(p);
+    float3 g = skyGrad(d, u);
+    float k = mix(1.0, min(l, 6.0), u.env.w);
+    float3 own = p / max(l, 1e-3) * luma(g) * u.envTint.rgb;
+    return mix(g, own, u.env.z) * k;
+}
+
 float3 applyFog(float3 col, float3 wp, constant Uniforms& u) {
     float3 v = wp - u.camPos.xyz;
     float d = length(v);
@@ -175,11 +194,14 @@ float3 applyFog(float3 col, float3 wp, constant Uniforms& u) {
     return mix(col, fc, min(f, 0.7));
 }
 
-float3 shade(float3 alb, float3 n, float3 wp, float rough, float metal, float ao, float sh, constant Uniforms& u) {
+float3 shade(float3 alb, float3 n, float3 wp, float rough, float metal, float ao, float sh, constant Uniforms& u,
+             texture2d_array<float> skies) {
     float3 v = normalize(u.camPos.xyz - wp);
     float3 l = u.sunDir.xyz;
     float ndl = saturate(dot(n, l));
     float3 amb = mix(u.groundColor.rgb, u.skyColor.rgb, n.y * 0.5 + 0.5) * ao;
+    // Sides facing the sun's half of the sky pick up a little warmth.
+    amb += u.sunColor.rgb * 0.04 * saturate(dot(n, l) * 0.5 + 0.5) * ao;
     float3 h = normalize(l + v);
     float ndh = saturate(dot(n, h));
     float a = max(rough * rough, 0.03);
@@ -193,10 +215,11 @@ float3 shade(float3 alb, float3 n, float3 wp, float rough, float metal, float ao
     float3 col = diff * (amb + u.sunColor.rgb * ndl * sh) + spec;
     // environment reflection
     float3 r = reflect(-v, n);
-    float3 env = r.y > 0 ? skyGrad(r, u) : mix(u.fogColor.rgb * 0.6, u.groundColor.rgb * 0.5, saturate(-r.y * 3));
+    float3 env = skyEnv(normalize(float3(r.x, max(r.y, 0.02), r.z) + float3(1e-4, 0, 0)), 1.5 + rough * 7.0, u, skies) * 1.3;
+    env = mix(env, mix(u.fogColor.rgb * 0.6, u.groundColor.rgb * 0.5, saturate(-r.y * 3)), smoothstep(0.0, 0.15, -r.y));
     float fr = pow(1 - saturate(dot(n, v)), 5.0);
     float3 Fe = f0 + (max(float3(1 - rough), f0) - f0) * fr;
-    col += env * Fe * (1 - rough * 0.85) * ao;
+    col += env * Fe * (1 - rough * 0.75) * ao;
     return col;
 }
 
@@ -208,6 +231,23 @@ struct MOut {
     float4 col;
     float3 mat;   // rough, metal, ao
     float4 fx;    // flash, glow rgb-ish
+    float3 op;    // object-space position and normal, for surface detail
+    float3 on;
+    float3 ax;    // object x and y axes in world space
+    float3 ay;
+    uint surf [[flat]];
+};
+
+// Tiles per object unit, brightness strength, bump strength, roughness swing. Indexed by surface id.
+constant float4 SURF[8] = {
+    float4(1.0, 0.0, 0.0, 0.0),
+    float4(0.35, 1.1, 1.2, 0.3),   // concrete
+    float4(0.6, 1.0, 1.0, 0.8),    // painted metal
+    float4(0.6, 1.1, 1.2, 0.6),    // rust
+    float4(2.2, 0.9, 1.0, 0.2),    // fabric
+    float4(0.8, 1.1, 1.0, 0.4),    // wood
+    float4(1.8, 0.8, 0.9, 0.4),    // skin and leather
+    float4(0.9, 1.2, 0.8, 0.2),    // camouflage
 };
 
 vertex MOut meshVS(uint vid [[vertex_id]], uint iid [[instance_id]],
@@ -219,8 +259,12 @@ vertex MOut meshVS(uint vid [[vertex_id]], uint iid [[instance_id]],
     float3 n = float3(v.nrm.xyz) / 127.0;
     int bone = v.mat.z & 15;
     bool tinted = (v.mat.z & 16) != 0;
-    animate(bone, ins.anim, ins.ext, pv, p, n);
     MOut o;
+    o.surf = uint(clamp(int(v.nrm.w), 0, 7));
+    o.op = p; o.on = n;
+    o.ax = normalize(float3(ins.r0.x, ins.r1.x, ins.r2.x) + 1e-6);
+    o.ay = normalize(float3(ins.r0.y, ins.r1.y, ins.r2.y) + 1e-6);
+    animate(bone, ins.anim, ins.ext, pv, p, n);
     o.wp = xform(ins, p);
     o.n = xformN(ins, n);
     o.pos = u.viewProj * float4(o.wp, 1);
@@ -234,21 +278,48 @@ vertex MOut meshVS(uint vid [[vertex_id]], uint iid [[instance_id]],
 }
 
 fragment float4 meshFS(MOut in [[stage_in]], bool front [[front_facing]], constant Uniforms& u [[buffer(2)]],
-                       depth2d<float> sm [[texture(0)]]) {
+                       depth2d<float> sm [[texture(0)]], texture2d_array<float> detail [[texture(3)]],
+                       texture2d_array<float> skies [[texture(4)]]) {
     float3 n = normalize(in.n);
     if (!front) n = -n;
+    float3 gn = n;
     float sh = shadowAt(in.wp, n, u, sm);
-    float3 col = shade(in.col.rgb, n, in.wp, in.mat.x, in.mat.y, in.mat.z, sh, u);
+    float3 alb = in.col.rgb;
+    float rough = in.mat.x, metal = in.mat.y, ao = in.mat.z;
+    float3 gx = dfdx(in.op), gy = dfdy(in.op);
+    if (in.surf > 0) {
+        float4 S = SURF[in.surf];
+        float3 w = abs(in.on); w = w * w; w = w * w; w /= (w.x + w.y + w.z + 1e-5);
+        float3 p = in.op * S.x;
+        float3 dx = gx * S.x, dy = gy * S.x;
+        // Each projection maps image right and image up onto two object axes.
+        float3 tx = detail.sample(tileSamp, float2(p.z, -p.y), in.surf, gradient2d(float2(dx.z, -dx.y), float2(dy.z, -dy.y))).rgb - 0.5;
+        float3 ty = detail.sample(tileSamp, float2(p.x, -p.z), in.surf, gradient2d(float2(dx.x, -dx.z), float2(dy.x, -dy.z))).rgb - 0.5;
+        float3 tz = detail.sample(tileSamp, float2(p.x, -p.y), in.surf, gradient2d(float2(dx.x, -dx.y), float2(dy.x, -dy.y))).rgb - 0.5;
+        float b = dot(w, float3(tx.b, ty.b, tz.b));
+        float3 bump = float3(0, tx.y, tx.x) * w.x + float3(ty.x, 0, ty.y) * w.y + float3(tz.x, tz.y, 0) * w.z;
+        float3 az = cross(in.ax, in.ay);
+        n = normalize(n + (in.ax * bump.x + in.ay * bump.y + az * bump.z) * S.z * 1.6);
+        alb *= max(0.2, 1 + b * S.y * 1.8);
+        rough = clamp(rough - b * S.w, 0.08, 1.0);
+        if (in.surf == 3) {
+            // Dark patches of the rust map read as corrosion.
+            float rust = saturate(-b * 4);
+            alb = mix(alb, alb * float3(1.25, 0.8, 0.6), rust * 0.7);
+            metal *= 1 - rust * 0.7;
+        }
+    }
+    float3 col = shade(alb, n, in.wp, rough, metal, ao, sh, u, skies);
     float3 v = normalize(u.camPos.xyz - in.wp);
     if (in.fx.z > 0.5) {
         // Characters get a soft camera-side fill and darker feet so they read against the road.
-        col += in.col.rgb * saturate(dot(n, v)) * 0.45;
+        col += alb * saturate(dot(n, v)) * 0.45;
         col *= mix(0.6, 1.2, saturate(in.fx.w / 1.3));
         // Darken grazing edges so packed bodies keep separate silhouettes.
-        col *= mix(0.45, 1.0, smoothstep(0.1, 0.55, saturate(dot(n, v))));
+        col *= mix(0.45, 1.0, smoothstep(0.1, 0.55, saturate(dot(gn, v))));
     }
     col = mix(col, in.col.rgb * 2.5, in.col.a);
-    float rim = pow(1 - saturate(dot(n, v)), 3.0);
+    float rim = pow(1 - saturate(dot(gn, v)), 3.0);
     col += rim * in.fx.y * (in.col.rgb * 1.2 + 0.12) * 1.4;
     col = mix(col, float3(1.3, 1.1, 0.95), in.fx.x);
     return float4(applyFog(col, in.wp, u), 1);
@@ -274,15 +345,12 @@ vertex FOut fullVS(uint vid [[vertex_id]]) {
     FOut o; o.pos = float4(p * 2 - 1, 1, 1); o.uv = float2(p.x, 1 - p.y); return o;
 }
 
-fragment float4 skyFS(FOut in [[stage_in]], constant Uniforms& u [[buffer(2)]]) {
+fragment float4 skyFS(FOut in [[stage_in]], constant Uniforms& u [[buffer(2)]], texture2d_array<float> skies [[texture(4)]]) {
     float4 w = u.invViewProj * float4(in.uv.x * 2 - 1, 1 - in.uv.y * 2, 1, 1);
     float3 d = normalize(w.xyz / w.w - u.camPos.xyz);
-    float3 col = skyGrad(d, u);
-    if (d.y > 0.01) {
-        float2 cp = d.xz / (d.y + 0.08) * 1.5 + float2(u.camPos.w * 0.01, 0);
-        float cl = smoothstep(0.5, 0.85, fbm(cp));
-        col = mix(col, float3(1.15, 1.12, 1.1) * (0.6 + 0.4 * u.sunColor.rgb / 3.0), cl * 0.7 * smoothstep(0.01, 0.15, d.y));
-    }
+    // The camera rarely looks far above the horizon, so the photo is squeezed down toward it.
+    float3 e = normalize(float3(d.x, max(d.y, 0.0) * 1.8 + 0.01, d.z));
+    float3 col = mix(skyGrad(d, u), skyEnv(e, 0, u, skies), smoothstep(0.0, 0.06, d.y));
     col += u.sunColor.rgb * smoothstep(0.9993, 0.9997, dot(d, u.sunDir.xyz)) * 4;
     return float4(col, 1);
 }
@@ -302,16 +370,22 @@ vertex GOut groundVS(uint vid [[vertex_id]], constant Uniforms& u [[buffer(2)]],
 
 float band(float x, float c, float w, float aa) { return 1 - smoothstep(w - aa, w + aa, abs(x - c)); }
 
-fragment float4 roadFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]], depth2d<float> sm [[texture(0)]]) {
+fragment float4 roadFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]], depth2d<float> sm [[texture(0)]],
+                       texture2d_array<float> detail [[texture(3)]], texture2d_array<float> skies [[texture(4)]]) {
     float2 p = float2(in.wp.x, -in.wp.z + u.params.x);
     float dist = length(in.wp - u.camPos.xyz);
     float aa = max(fwidth(p.x), 0.004);
-    float detail = saturate(1 - dist / 70);
+    float fade = saturate(1 - dist / 70);
     float big = fbm(p * 0.18);
     float mid = vnoise(p * 1.7);
-    float fine = vnoise(p * 23.0) * 0.6 + vnoise(p * 51.0) * 0.4;
-    float3 alb = float3(0.05, 0.052, 0.058) * (0.8 + 0.4 * big) * (0.92 + 0.16 * mid);
-    alb *= 1 + (fine - 0.5) * 0.5 * detail;
+    // Two scales of scanned asphalt, the second rotated, hide the tiling.
+    float3 t1 = detail.sample(tileSamp, p / 3.2, 0).rgb - 0.5;
+    float2 q2 = float2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) / 7.3;
+    float3 t2 = detail.sample(tileSamp, q2, 0).rgb - 0.5;
+    float stain = detail.sample(tileSamp, p / 23.0, 1).b - 0.5;
+    float grain = t1.b * 1.1 + t2.b * 1.3;
+    float3 alb = float3(0.052, 0.053, 0.058) * (0.8 + 0.4 * big) * (0.94 + 0.12 * mid);
+    alb *= max(0.3, 1 + grain * 1.5 + stain * 1.6);
     // wheel wear in each lane
     float lane = fract((p.x + 5.5) / 2.75) - 0.5;
     float wear = band(abs(lane), 0.22, 0.09, 0.08);
@@ -320,11 +394,13 @@ fragment float4 roadFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]],
     float2 cell = floor(p / float2(2.75, 9));
     float pr = hash12(cell);
     float2 cf = fract(p / float2(2.75, 9));
-    if (pr > 0.86 && cf.x > 0.15 && cf.x < 0.8 && cf.y > 0.2 && cf.y < 0.6) alb *= 0.78;
+    float2 pe = abs(cf - float2(0.47, 0.4)) - float2(0.32, 0.2);
+    float patchm = pr > 0.86 ? 1 - smoothstep(-0.01, 0.01, max(pe.x, pe.y) + t2.b * 0.15) : 0.0;
+    alb *= 1 - patchm * 0.22;
     // cracks
     float cr = abs(vnoise(p * 0.9 + 3.0) - 0.5);
     float crack = (1 - smoothstep(0.0, 0.012, cr)) * smoothstep(0.55, 0.7, vnoise(p * 0.21 + 9.0));
-    alb *= 1 - crack * 0.25 * detail;
+    alb *= 1 - crack * 0.25 * fade;
     // expansion joints
     float joint = band(fract(p.y / 40.0) * 40.0, 20.0, 0.08, max(fwidth(p.y), 0.01));
     // markings
@@ -333,20 +409,21 @@ fragment float4 roadFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]],
     float mk = max(band(p.x, 2.75, 0.07, aa), band(p.x, -2.75, 0.07, aa)) * dash;
     float edge = band(abs(p.x), 5.15, 0.09, aa);
     float yel = band(abs(p.x), 0.14, 0.06, aa);
-    float worn = saturate(0.55 + 0.6 * vnoise(p * 3.0) - crack);
+    float worn = saturate(0.6 + 0.6 * vnoise(p * 3.0) + grain * 1.8 - crack);
     alb = mix(alb, float3(0.4, 0.4, 0.39), saturate(mk + edge) * worn * 0.8);
     alb = mix(alb, float3(0.36, 0.25, 0.08), yel * worn * 0.6);
     alb = mix(alb, float3(0.02), joint);
-    float3 n = normalize(float3((fine - 0.5) * 0.12 * detail, 1, (mid - 0.5) * 0.05));
+    float2 bump = (t1.xy + t2.xy * 0.7) * 1.3 * (0.4 + 0.6 * fade);
+    float3 n = normalize(float3(bump.x, 1, bump.y));
     float ao = 1 - 0.45 * smoothstep(4.6, 5.6, abs(p.x));
     float sh = shadowAt(in.wp, float3(0, 1, 0), u, sm);
-    float rough = mix(0.95, 0.8, wear);
-    float3 col = shade(alb, n, in.wp, rough, 0, ao, sh, u);
+    float rough = clamp(mix(0.92, 0.72, wear) - grain * 0.4, 0.5, 1.0);
+    float3 col = shade(alb, n, in.wp, rough, 0, ao, sh, u, skies);
     col = min(col, alb * (u.skyColor.rgb + u.sunColor.rgb) * 1.1);
     return float4(applyFog(col, in.wp, u), 1);
 }
 
-fragment float4 waterFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]]) {
+fragment float4 waterFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]], texture2d_array<float> skies [[texture(4)]]) {
     float t = u.camPos.w;
     float2 p = float2(in.wp.x, in.wp.z - u.params.x);
     float3 v = u.camPos.xyz - in.wp;
@@ -362,7 +439,7 @@ fragment float4 waterFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]]
     float3 r = reflect(-v, n); r.y = abs(r.y);
     float fr = 0.03 + 0.4 * pow(1 - saturate(dot(n, v)), 5.0);
     float3 deep = float3(0.01, 0.09, 0.17) * (u.skyColor.rgb + 0.5);
-    float3 col = mix(deep, skyGrad(r, u), fr);
+    float3 col = mix(deep, skyEnv(r, 3, u, skies), fr);
     col += u.sunColor.rgb * pow(saturate(dot(r, u.sunDir.xyz)), 300.0) * 3;
     // shadow of the deck on the water
     float sx = in.wp.x + u.sunDir.x / u.sunDir.y * 20.0;

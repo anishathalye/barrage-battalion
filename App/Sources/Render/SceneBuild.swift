@@ -7,6 +7,9 @@ extension SceneRenderer {
     static let extraIcons = ["scope", "gauge.with.dots.needle.100percent", "person.2.fill", "shippingbox.fill",
                              "exclamationmark.triangle.fill", "arrow.triangle.turn.up.right.diamond.fill", "flame.fill"]
 
+    /// The hull is drawn a little ahead of its slot so rifles in the front row stay clear of it.
+    static let tankLead: Float = 0.35, tankScale: Float = 0.95, heroScale: Float = 1.1
+
     var squadMoving: Bool {
         if sim.continuesRun { return true }
         return !sim.inBossFight && sim.outcome == .running && sim.pace > 0.15
@@ -70,13 +73,13 @@ extension SceneRenderer {
         if d.slot == .front {
             turretGoal = -atan2(p.vx, p.vz); turretYaw = turretGoal
             recoil = 1
-            let m = W(x, 1.25, z - d.radius) + dir * 2.4
+            let m = W(x, 1.25 * SceneRenderer.tankScale, z - d.radius + SceneRenderer.tankLead) + dir * 2.3 * SceneRenderer.tankScale
             fx.flash(m, V3(4, 2, 0.5), 1.1)
             fx.glow(m, V3(2.5, 1.2, 0.3), 1.8, 0.15)
             fx.smoke(m, 3, c: V3(0.6, 0.58, 0.55), size: 0.6, life: 0.7, a: 0.4, spread: 1.5)
             fx.shake = min(1, fx.shake + 0.08)
         } else {
-            let m = W(x, 1.35, z)
+            let m = W(x + 0.15, 1.35, z - d.radius) + dir * 1.2
             fx.flash(m, V3(0.6, 2.5, 3.5), 0.7)
             fx.glow(m, V3(0.4, 1.6, 2.5), 1.2, 0.12)
         }
@@ -92,12 +95,13 @@ extension SceneRenderer {
             let age = Float(sim.tick - s.born) * sim.dt
             let pop = age < 0.5 ? max(0.01, easeOutBack(age / 0.5)) : 1
             let drop = age < 0.4 ? (1 - age / 0.4) * 4 : 0
-            let z = s.z + exitRun
+            var z = s.z + exitRun
             let hit = sat(1 - Float(sim.tick - s.lastHit) / 8)
             var i: Instance
             switch d.slot {
             case .front:
-                i = Instance(W(s.x, drop, z), yaw: -sim.squadVX * 0.012, s: pop)
+                z += SceneRenderer.tankLead
+                i = Instance(W(s.x, drop, z), yaw: -sim.squadVX * 0.012, s: pop * SceneRenderer.tankScale)
                 i.anim = V4(time * 30, squadMoving ? 1 : 0, 7, turretYaw + sim.squadVX * 0.012)
                 i.ext = V4(0.5, 0, recoil, 0)
                 f.decals.append(Frame.ground(W(s.x, 0.03, z), 1.6, 2.1, V3(0, 0, 0), 0.6, .blob))
@@ -105,11 +109,11 @@ extension SceneRenderer {
                     fx.smoke(W(s.x + (fx.rng.f() < 0.5 ? -0.9 : 0.9), 0.2, z - 1.5), 1, c: V3(0.45, 0.42, 0.4), size: 0.35, life: 0.5, a: 0.25, spread: 0.5, rise: 0.6)
                 }
                 if !menuMode && s.maxArmor > 0 {
-                    bar(W(s.x, 2.6, z + 0.6), w: 0.9, h: 0.1, frac: sat(s.armor / s.maxArmor), c: item.tint * 1.3)
+                    bar(W(s.x, 0.3, z + 2.7), w: 0.9, h: 0.1, frac: sat(s.armor / s.maxArmor), c: item.tint * 1.3)
                 }
             case .flank:
                 let cheer = sim.outcome == .won && !sim.continuesRun
-                i = Instance(W(s.x, drop, z), yaw: cheer ? .pi * sat(endTime * 2) : -sim.squadVX * 0.02, s: 1.15 * pop)
+                i = Instance(W(s.x, drop, z), yaw: cheer ? .pi * sat(endTime * 2) : -sim.squadVX * 0.02, s: SceneRenderer.heroScale * pop)
                 i.anim = cheer ? V4(time * 7, 1, 6, 0) : V4(runPhase, squadMoving ? 0.9 : 0.1, 1, s.fire > 0 ? 1 : 0)
                 i.ext = V4(0.9, 0, -sim.squadVX * 0.008, 0)
                 shadow(s.x, z, 0.8, 0.6)
@@ -148,10 +152,10 @@ extension SceneRenderer {
             let def = sim.content.supportDefs[si]
             var i: Instance
             if def.slot == .front {
-                i = Instance(W(b.x, 0.12, b.z), yaw: .pi - 0.5, s: 0.72 * s)
+                i = Instance(W(b.x, 0.12, b.z), yaw: .pi - 0.5, s: 0.66 * s)
                 i.anim = V4(0, 0, 7, sin(time * 1.5) * 0.4)
             } else {
-                i = Instance(W(b.x, 0.12, b.z), yaw: .pi, s: 1.15)
+                i = Instance(W(b.x, 0.12, b.z), yaw: .pi, s: 1.05 * s)
                 i.anim = V4(time * 6, 0.6, 6, 0)
             }
             i.ext.x = 0.8
@@ -213,8 +217,8 @@ extension SceneRenderer {
         let fade: Float = g.used ? sat(1 + (d - exitRun) / 4) : 1
         if fade <= 0 { return }
         let on = g.id == chosenGate
-        let hw = g.width / 2 - 0.1
-        let hh: Float = (fork ? 2.6 : 1.9) * appear
+        let hw = g.width / 2 - (fork ? 0.45 : 0.1)
+        let hh: Float = (fork ? 2.3 : 1.9) * appear
         let dim: Float = chosenGate >= 0 && !on ? 0.55 : 1
 
         if fork {
@@ -246,16 +250,18 @@ extension SceneRenderer {
         guard !menuMode, d < 60 else { return }
         let a = sat((60 - d) / 15) * (0.3 + 0.7 * sat((d - sim.halfDepth * 0.3) / 3)) * (on || chosenGate < 0 ? 1 : 0.75)
         let face = gateFace(g)
-        let size = min(2.6, g.width * 0.62) * (on ? 1.12 + sin(time * 6) * 0.04 : 1) * appear
-        let y = hh * 1.25
+        let size = min(fork ? 2.0 : 2.6, g.width * 0.62) * (on ? 1.12 + sin(time * 6) * 0.04 : 1) * appear
+        let y = hh * (fork ? 0.95 : 1.25)
         r.icons?.draw(face.icon, at: W(g.x, y, g.z - 0.15), h: size, color: c * 0.45 + 0.55, alpha: a, into: &f.text)
-        // Long names wrap onto two lines above the pane.
+        // Long names wrap onto two lines.
         let words = face.name.split(separator: " ").map(String.init)
         let lines = words.count > 1 && r.font.width(face.name, 0.8) > g.width ? [words.dropLast().joined(separator: " "), words.last!] : [face.name]
         let widest = lines.map { r.font.width($0, 1) }.max() ?? 1
-        let th = min(1.0, (g.width - 0.2) / max(0.5, widest))
+        let th = min(1.0, (g.width - (fork ? 1.2 : 0.2)) / max(0.5, widest))
+        // Fork names sit inside the pane, clear of the gantry and the HUD.
+        let base = fork ? hh * 1.6 : hh * 2 + 0.7
         for (k, l) in lines.reversed().enumerated() {
-            r.font.draw(l, at: W(g.x, hh * 2 + 0.7 + Float(k) * th * 0.85, g.z - 0.1), h: th, color: V3(1, 1, 1), alpha: a, into: &f.text)
+            r.font.draw(l, at: W(g.x, base + Float(k) * th * 0.85, g.z - 0.1), h: th, color: V3(1, 1, 1), alpha: a, into: &f.text)
         }
         if g.sacrifice > 0 {
             var gg = g

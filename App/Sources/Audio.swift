@@ -2,7 +2,7 @@ import AVFoundation
 import os
 import UIKit
 
-/// Software mixer for the synthesized sound bank. Voices are resampled for pitch
+/// Software mixer for the sound bank. Voices are resampled for pitch
 /// and three synced music stems fade in as the army grows.
 final class Audio {
     private struct Voice {
@@ -17,6 +17,9 @@ final class Audio {
 
     private let engine = AVAudioEngine()
     private var sounds: [String: Sound] = [:]
+    /// Numbered takes such as rifle0, rifle1, keyed by family, with the take played last.
+    private var variants: [String: (takes: [Sound], last: Int)] = [:]
+    private var sampleRate: Float = 32000
     private var voices: [Voice] = []
     private let lock: UnsafeMutablePointer<os_unfair_lock>
     private var stems: [Sound] = []
@@ -51,7 +54,14 @@ final class Audio {
                 sounds[name] = Sound(buf: p, len: c)
             }
         }
+        sampleRate = Float(rate)
         stems = (0..<3).compactMap { sounds["music\($0)"] }
+        for name in sounds.keys where name.hasSuffix("0") && !name.hasPrefix("music") {
+            let base = String(name.dropLast())
+            var takes: [Sound] = []
+            while let s = sounds[base + String(takes.count)] { takes.append(s) }
+            variants[base] = (takes, -1)
+        }
 
         try? AVAudioSession.sharedInstance().setCategory(.ambient, mode: .default)
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -113,23 +123,31 @@ final class Audio {
     }
 
     /// `gap` limits how often the same group of sounds may retrigger.
+    /// A family name such as "rifle" plays one of its numbered takes, never the same one twice in a row.
     func play(_ name: String, vol: Float = 1, pitch: Float = 1, jitter: Float = 0, pan: Float = 0, gap: Double = 0, group: String? = nil, delay: Float = 0) {
-        guard sfxOn, let s = sounds[name] else { return }
+        guard sfxOn, sounds[name] != nil || variants[name] != nil else { return }
         if gap > 0 {
             let now = CACurrentMediaTime(), key = group ?? name
             if now - (last[key] ?? 0) < gap { return }
             last[key] = now
         }
+        let s: Sound
+        if let one = sounds[name] { s = one } else {
+            var v = variants[name]!
+            let n = v.takes.count
+            var k = Int(rng.f() * Float(n)) % n
+            if n > 1 && k == v.last { k = (k + 1) % n }
+            v.last = k; variants[name] = v
+            s = v.takes[k]
+        }
         let rate = pitch * (jitter > 0 ? 1 + rng.r(-jitter, jitter) : 1)
         let p = max(-1, min(1, pan))
         os_unfair_lock_lock(lock)
         if voices.count < 40 {
-            voices.append(Voice(buf: s.buf, len: s.len, pos: 0, rate: rate, l: vol * min(1, 1 - p), r: vol * min(1, 1 + p), delay: Int(delay * 24000)))
+            voices.append(Voice(buf: s.buf, len: s.len, pos: 0, rate: rate, l: vol * min(1, 1 - p), r: vol * min(1, 1 + p), delay: Int(delay * sampleRate)))
         }
         os_unfair_lock_unlock(lock)
     }
-
-    func pick(_ base: String, _ n: Int) -> String { base + String(Int(rng.f() * Float(n)) % n) }
 
     func music(_ a: Float, _ b: Float, _ c: Float) {
         os_unfair_lock_lock(lock)

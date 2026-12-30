@@ -9,6 +9,8 @@ struct Uniforms {
     var camPos = V4(), camRight = V4(), camUp = V4()
     var sunDir = V4(), sunColor = V4(), skyColor = V4(), groundColor = V4(), fogColor = V4()
     var params = V4()
+    var env = V4(0, 0, 0.5, 0.8)
+    var envTint = V4(1, 1, 1, 0)
 }
 
 struct Instance {
@@ -42,6 +44,7 @@ final class Mesh {
     let count: Int
     var pivots: [V4]
     var castsShadow = true
+    var size = V3(1, 1, 1)
     var batch: [Instance] = []
     var offset = 0
     init(vb: MTLBuffer, ib: MTLBuffer, count: Int, pivots: [V4]) { self.vb = vb; self.ib = ib; self.count = count; self.pivots = pivots }
@@ -90,6 +93,7 @@ final class Renderer {
     var meshList: [Mesh] = []
     let frame = Frame()
     let font: GlyphAtlas
+    let textures: TexturePack
     var icons: IconAtlas?
 
     private var meshPSO, shadowPSO, skyPSO, roadPSO, waterPSO, spritePSO, textPSO: MTLRenderPipelineState
@@ -163,6 +167,7 @@ final class Renderer {
             sprBuf.append(device.makeBuffer(length: maxSpr * MemoryLayout<Sprite>.stride, options: .storageModeShared)!)
         }
         font = GlyphAtlas(device: device, queue: queue)
+        textures = TexturePack(device: device, queue: queue)
         loadMeshes()
     }
 
@@ -180,9 +185,17 @@ final class Renderer {
                 let vc = u32(), ic = u32()
                 var piv: [V4] = []
                 for _ in 0..<8 { let x = f32(), y = f32(), z = f32(); piv.append(V4(x, y, z, 0)) }
+                var lo = V3(repeating: .greatestFiniteMagnitude), hi = -lo
+                for k in 0..<vc {
+                    let b = o + k * 24
+                    let p = V3(raw.loadUnaligned(fromByteOffset: b, as: Float.self), raw.loadUnaligned(fromByteOffset: b + 4, as: Float.self),
+                               raw.loadUnaligned(fromByteOffset: b + 8, as: Float.self))
+                    lo = simd_min(lo, p); hi = simd_max(hi, p)
+                }
                 let vb = device.makeBuffer(bytes: raw.baseAddress! + o, length: vc * 24)!; o += vc * 24
                 let ib = device.makeBuffer(bytes: raw.baseAddress! + o, length: ic * 4)!; o += ic * 4
                 let m = Mesh(vb: vb, ib: ib, count: ic, pivots: piv)
+                if vc > 0 { m.size = hi - lo }
                 meshes[name] = m
                 meshList.append(m)
             }
@@ -288,6 +301,8 @@ final class Renderer {
             e.setFragmentTexture(shadowMap, index: 0)
             e.setFragmentTexture(font.texture, index: 1)
             e.setFragmentTexture(icons?.texture ?? font.texture, index: 2)
+            e.setFragmentTexture(textures.detail, index: 3)
+            e.setFragmentTexture(textures.skies, index: 4)
             e.setCullMode(.none)
             e.setFrontFacing(.counterClockwise)
             e.setDepthStencilState(depthWrite)
