@@ -6,6 +6,7 @@ public struct StageIntel {
     public var foes: [Int]
     public var cache: Bool
     public var contraband: Bool
+    public var champion = false
 }
 
 extension RNG {
@@ -31,10 +32,10 @@ extension Content {
         var r = Simulation.layoutRNG(seed, 0, 11)
         let guided = seed == guidedSeed
         let foes = guided ? (d.guidedFoes ?? d.specials) : Array(r.shuffled(d.specials).prefix(d.rosterSize))
-        let base = weapons.filter { $0.proto == nil }.dropFirst().map { $0.id }
+        let base = weapons.filter { $0.proto == nil }.dropFirst().map { $0.id }.filter { !isLocked("weapon", $0) }
         var arsenal = run?.active?.armory == true ? base : Array(r.shuffled(base).prefix(d.arsenalSize))
         if guided, let g = d.guidedArsenal { arsenal = g }
-        let regular = perkDefs.filter { !$0.isContraband }.map { $0.id }
+        let regular = perkDefs.filter { !$0.isContraband && !isLocked("perk", $0.id) }.map { $0.id }
         var perks = Set(r.shuffled(regular).prefix(d.perkPool))
         // Every weapon in the arsenal can reach its prototype.
         for w in weapons { if let p = w.proto, arsenal.contains(p.base) { perks.insert(p.perk) } }
@@ -43,7 +44,8 @@ extension Content {
 
     /// Depths at which this run hides a support unit, and which side of the fork holds it.
     func caches(seed: UInt64) -> [Int: Bool] {
-        guard let d = director, let len = run?.length else { return [:] }
+        guard let d = director, run != nil, !has(.lone) else { return [:] }
+        let len = min(runLength, 12)
         var r = Simulation.layoutRNG(seed, 0, 12)
         let k = run?.active?.supports ?? 1
         var out: [Int: Bool] = [:]
@@ -63,10 +65,11 @@ extension Content {
         let guided = seed == guidedSeed
         let boss = (guided ? plan.bosses.first : r.pick(plan.bosses)).flatMap { bossIndex($0) }
         // Later acts field more of the run's roster.
-        let want = min(draw.foes.count, 1 + (route.depth + 1) / 2 + (route.threat >= 3 ? 1 : 0))
+        let depth = plan.tier ?? route.depth
+        let want = min(draw.foes.count, 1 + (depth + 1) / 2 + (route.threat >= 3 ? 1 : 0))
         var pool = guided ? draw.foes : r.shuffled(draw.foes)
         if guided && route.depth > 0 { pool = Array(pool.dropFirst(route.depth % pool.count)) + pool.prefix(route.depth % pool.count) }
-        for f in (plan.foes ?? []).reversed() where draw.foes.contains(f) || route.depth > 1 {
+        for f in (plan.foes ?? []).reversed() where draw.foes.contains(f) || (depth > 1 && !guided) {
             pool.removeAll { $0 == f }; pool.insert(f, at: 0)
         }
         let foes = pool.prefix(want).compactMap { enemyIndex($0) }
@@ -74,8 +77,9 @@ extension Content {
         var cache = false
         if let side = caches(seed: seed)[route.depth] { cache = side == hard || plan.support != nil && (plan.support ?? 0) >= 1 }
         let cc = d.contrabandChance * (run?.active?.contraband ?? 1) * (commanderDef?.contraband ?? 1)
-        let contra = route.depth > 0 && (plan.slots.contains("K") || r.unit() < cc)
-        return StageIntel(boss: boss, foes: foes, cache: cache, contraband: contra)
+        let contra = route.depth > 0 && !(has(.bossRush) && route.depth % 3 != 0) && (plan.slots.contains("K") || r.unit() < cc)
+        let champ = (plan.champion ?? 0) >= 1 || ((plan.champion ?? 0) > 0 && !guided && r.unit() < plan.champion!)
+        return StageIntel(boss: boss, foes: foes, cache: cache, contraband: contra, champion: champ)
     }
 
     /// Builds the road for one route.
@@ -87,6 +91,8 @@ extension Content {
         let hard = route.threat >= 3
         let foes = Set(info.foes.map { enemies[$0].id })
         let region = s.region ?? "harbor"
+        let reg = self.region(region)
+        let depth = plan.tier ?? route.depth
 
         // Shuffle the free slots between build picks.
         var slots: [Character] = [], act: [Character] = []
@@ -100,18 +106,19 @@ extension Content {
             slots += act; act = []
         }
         for c in plan.slots where c != " " {
-            if "GfHLBXO".contains(c) { act.append(c) } else { flush(); slots.append(c) }
+            if "GfHLBXOR".contains(c) { act.append(c) } else { flush(); slots.append(c) }
         }
         flush()
         if info.cache && !slots.contains("U") { slots.insert("U", at: slots.count / 2) }
         if !info.cache { slots = slots.map { $0 == "U" ? "L" : $0 } }
         if info.contraband && !slots.contains("K") { slots.insert("K", at: max(1, slots.count * 2 / 3)) }
         if mod?.wreckage == true { slots.insert("O", at: slots.count / 3); slots.insert("O", at: slots.count * 3 / 4) }
-        if route.depth == 0 { slots.insert("I", at: 0) } else { slots.insert("E", at: 0) }
+        if has(.minefield) { slots.insert("M", at: slots.count / 3); slots.insert("M", at: slots.count * 3 / 4) }
+        if route.depth == 0 && plan.tier == nil { slots.insert("I", at: 0) } else { slots.insert("E", at: 0) }
 
         let usable = d.chunks.filter { c in
-            (c.region == nil || c.region == region) && (c.minDepth ?? 0) <= route.depth && (c.needs ?? []).allSatisfy { foes.contains($0) }
-                && (c.role != "W" || (c.tags ?? []).contains("first") == (route.depth == 0))
+            (c.region == nil || c.region == region) && (c.minDepth ?? 0) <= depth && (c.needs ?? []).allSatisfy { foes.contains($0) }
+                && (c.role != "W" || (c.tags ?? []).contains("first") == (depth == 0))
         }
         var byRole: [String: [ChunkDef]] = [:]
         for c in usable { byRole[c.role, default: []].append(c) }
@@ -122,10 +129,11 @@ extension Content {
             var role = String(slot)
             if slot == "f" { role = "F" }
             if slot == "X" && (byRole["X"] ?? []).isEmpty { role = "F" }
-            if slot == "F" && route.depth > 0 && !(byRole["X"] ?? []).isEmpty && r.unit() < 0.25 * (mod?.specials ?? 1) { role = "X" }
+            if slot == "R" && (byRole["R"] ?? []).isEmpty { role = "G" }
+            if slot == "F" && depth > 0 && !(byRole["X"] ?? []).isEmpty && r.unit() < 0.25 * (mod?.specials ?? 1) { role = "X" }
             guard var opts = byRole[role], !opts.isEmpty else { return nil }
-            if slot == "O" && mod?.wreckage == true && region != "desert" {
-                opts = d.chunks.filter { $0.role == "O" && ($0.needs ?? []).isEmpty }
+            if slot == "O" && mod?.wreckage == true && region == "harbor" {
+                opts = d.chunks.filter { $0.role == "O" && ($0.needs ?? []).isEmpty && $0.region == "desert" }
             }
             let mood = hard ? "hard" : "safe"
             let fit = opts.filter { !($0.tags ?? []).contains(hard ? "safe" : "hard") }
@@ -158,10 +166,25 @@ extension Content {
         let eliteRate = (plan.elites ?? 0) * (mod?.elites ?? 1)
         var prev: Character = " "
         let mirror: Float = r.unit() < 0.5 ? -1 : 1
+        let ambushes = plan.ambush ?? 0
+        let ambushAt = (0..<ambushes).map { (chunks.count * (2 * $0 + 1)) / (2 * ambushes) }
+        let drift = mod?.drift ?? reg?.drift
+        let mystery: Float = has(.mystery) ? 0.5 : (commanderDef?.gamble ?? 0)
+        let allIn = has(.allIn), hunters = has(.hunters)
 
-        for (slot, c) in chunks {
+        for (ci, (slot, c)) in chunks.enumerated() {
+            if ambushAt.contains(ci) && ci > 0 {
+                var e = StageEvent(kind: .horde, at: z + c.length * 0.5)
+                let k = Int(40 * clamp(0.6 + n / 100, 0.6, 1.5))
+                let def = enemies[min(1, enemies.count - 1)]
+                e.enemy = def.id; e.count = k; e.x = r.unit() < 0.5 ? -2.5 : 2.5; e.width = 5; e.depth = 4
+                e.hpScale = dps() * 1.1 * plan.diff * (mod?.hordeHP ?? 1) / Float(k) / def.hp
+                e.biteScale = n * 0.12 * (plan.threat ?? 1) * (mod?.bite ?? 1) / Float(k) / (def.bite ?? 1)
+                e.ambush = true
+                out.append(e)
+            }
             let flip: Float = r.unit() < 0.5 ? -mirror : mirror
-            if "FfXHO".contains(prev) && "GLBW".contains(slot) { z += 4 }
+            if "FfXHOR".contains(prev) && "GLBW".contains(slot) { z += 4 }
             if "APCKS".contains(slot) { z += 4 }
             prev = slot
             let live = c.ref > 0
@@ -189,8 +212,10 @@ extension Content {
                 switch e.kind {
                 case .gates:
                     let row = e.gates ?? []
-                    let drifting = mod?.drift != nil && row.count == 2 && row.allSatisfy { $0.reward == nil && $0.slide == nil }
-                    e.gates = row.map { g in
+                    let drifting = drift != nil && row.count == 2 && row.allSatisfy { $0.reward == nil && $0.slide == nil }
+                    let hide = mystery > 0 && live && row.count >= 2 && row.allSatisfy { $0.reward == nil && $0.perPoint == nil } && r.unit() < mystery
+                        ? r.int(row.count) : -1
+                    e.gates = row.enumerated().map { gi, g in
                         var g = g
                         g.x *= flip
                         g.reward = reward(g.reward)
@@ -200,12 +225,22 @@ extension Content {
                             g.max = g.max.map { amount($0, grow: true) }
                             if let m = g.mult, m > 1 {
                                 // Past the opening, multipliers become flat rewards, which help a small squad most.
-                                if route.depth > 0 { g.mult = nil; g.add = niceRound((m - 1) * n * kg) }
+                                if depth > 0 { g.mult = nil; g.add = niceRound((m - 1) * n * kg) }
                                 else { g.mult = ((1 + max(0.05, (m - 1) * kg)) * 100).rounded() / 100 }
                             }
                             if let p = g.perPoint { g.perPoint = p * kd * diff * span / Float(max(1, (g.max ?? 0) - (g.add ?? 0))) }
                         }
-                        if drifting, let dr = mod?.drift {
+                        if gi == hide {
+                            // A hidden gate pays double, or costs a share of what it would have paid.
+                            let v = max(2, abs(g.add ?? Int(((g.mult ?? 1) - 1) * n)))
+                            g.mult = nil; g.mystery = true
+                            g.add = r.unit() < 0.6 ? niceRound(Float(v) * 2) : -niceRound(Float(v) * 0.6)
+                        } else if allIn && live && g.reward == nil && g.perPoint == nil {
+                            let v = g.mult.map { ($0 - 1) * n } ?? Float(g.add ?? 0)
+                            g.add = nil
+                            g.mult = v >= 0 ? ((1 + clamp(v / n, 0.03, 0.5)) * 100).rounded() / 100 : 0.8
+                        }
+                        if drifting, let dr = drift {
                             g.x = g.x < 0 ? -2.1 : 2.1; g.width = 3.8; g.slide = 1.4; g.slideSpeed = dr
                         }
                         return g
@@ -214,6 +249,11 @@ extension Content {
                     e.reward = reward(e.reward)
                     if live { e.hp = e.hp.map { Float(niceRound($0 * kd * (e.style == .bomb ? 1 : diff))) } }
                     e.group = e.group.map { $0 + group }
+                    if e.style == .pod && live {
+                        e.hpScale = (e.hpScale ?? 1) * kd * diff
+                        e.biteScale = (e.biteScale ?? 1) * kn * (plan.threat ?? 1)
+                    }
+                    if let sp = reg?.rolling, live, e.style != .bomb, e.style != .barricade, e.style != .flare, e.group == nil, r.unit() < 0.5 { e.roll = sp }
                 case .horde:
                     let special = enemyIndex(e.enemy ?? "").map { enemies[$0].special } ?? false
                     if live {
@@ -221,6 +261,7 @@ extension Content {
                         var bite = (e.biteScale ?? 1) * kn * (plan.threat ?? 1) * light
                         if special {
                             if (mod?.specials ?? 1) > 1, let k = e.count { e.count = k + max(1, k / 2) }
+                            if hunters, let k = e.count { e.count = k * 2; hp *= 0.7; bite *= 0.7 }
                         } else if let k = e.count, k > 8 {
                             let ck = (plan.crowd ?? 1) * (slot == "f" ? 0.65 : 1) * clamp(0.55 + n / 80, 0.55, 1)
                             let k2 = max(4, Int(Float(k) * ck))
@@ -235,7 +276,7 @@ extension Content {
                         let k = Int(want) + (r.unit() < want - want.rounded(.down) ? 1 : 0)
                         if k > 0 { e.elites = k }
                     }
-                case .obstacle, .strike, .boss, .amp: break
+                case .obstacle, .strike, .boss, .amp, .lesson: break
                 }
                 out.append(e)
             }
@@ -259,6 +300,7 @@ extension Content {
             e.boss = bosses[b].id
             e.hpScale = dps() / 1000 * plan.bossHP * (mod?.bossHP ?? 1)
             e.squad = Float(niceRound(n))
+            if info.champion { e.elites = 1 }
             var h = StageEvent(kind: .horde, at: z + 16)
             let k = plan.escort ?? 200
             h.enemy = enemies[0].id; h.count = k; h.x = 0; h.width = 10.4; h.depth = 11

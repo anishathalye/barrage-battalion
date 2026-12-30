@@ -39,7 +39,7 @@ extension Simulation {
             }
             if let p = c.startPerk {
                 var taken: [String] = []
-                if let k = resolve(RewardDef(perk: p), taken: &taken).perk.flatMap({ content.perkIndex($0) }) { perks.append(k); rebuildMods() }
+                if let k = resolve(RewardDef(perk: p), taken: &taken).perk.flatMap({ content.perkIndex($0) }) { perks.append(k); rebuildMods(); gained(content.perkDefs[k]) }
             }
         }
         if l != nil && mods.has(.overdraft) {
@@ -69,7 +69,7 @@ extension Simulation {
 
     /// The prototype these parts would complete, if any.
     /// Prototypes only form once the run is far enough along.
-    public var protosOpen: Bool { (stage.route?.depth ?? 99) >= (content.director?.protoDepth ?? 0) }
+    public var protosOpen: Bool { !has(.noProto) && (stage.plan?.tier ?? stage.route?.depth ?? 99) >= (content.director?.protoDepth ?? 0) }
 
     func prototype(weapon w: Int, attachments a: [Int], perks p: [Int]) -> Int? {
         guard protosOpen else { return nil }
@@ -87,6 +87,7 @@ extension Simulation {
         weapon = want
         if !silent && content.weapons[want].proto != nil {
             stats.weaponsTaken.append(want)
+            tally("protos"); tally("proto_" + content.weapons[want].id)
             emit(.prototype(weapon: want))
         }
     }
@@ -134,6 +135,7 @@ extension Simulation {
 
     func drawWeapon() -> String? {
         let cur = content.weapons[content.baseWeapon(weapon)].id
+        if has(.pistol) || mods.has(.onetrick) { return cur }
         var pool = draw?.arsenal ?? content.weapons.filter { $0.proto == nil }.dropFirst().map { $0.id }
         pool.removeAll { $0 == cur }
         return pool.isEmpty ? cur : offerRNG.pick(pool)
@@ -153,7 +155,7 @@ extension Simulation {
         }
         updateObstacles()
         if let plan = stage.plan, !tac.reinforced, tick % 30 == 0, !inBossFight, !exiting, boss == nil, squadZ > 30,
-           content.director?.reinforce != nil, count > 0, Float(count) < plan.start * 0.4, squadZ < stage.length - 120 {
+           content.director?.reinforce != nil, !mods.has(.famine), !has(.noMedkits), count > 0, Float(count) < plan.start * 0.4, squadZ < stage.length - 120 {
             reinforce(plan)
         }
         while let e = tac.lateSpawns.first, e.at - squadZ < 45 {
@@ -162,6 +164,7 @@ extension Simulation {
         }
         if !zones.isEmpty {
             zones.removeAll { $0.until < tick }
+            spreadZones()
             if tick % 10 == 0 {
                 tac.source = .blasts
                 for zn in zones {
@@ -192,7 +195,7 @@ extension Simulation {
         if mods.has(.phalanx) { m *= 1 + mods.p(.phalanx) * tac.charge }
         if mods.has(.momentum) { m *= 1 + mods.p(.momentum) * tac.charge }
         if mods.has(.glass) { m *= 1 + mods.p(.glass) }
-        return m
+        return m * masteryDamage
     }
 
     var gateGain: Float {
@@ -219,11 +222,12 @@ extension Simulation {
 
     /// Adjusts a combat loss for drawbacks.
     func amplifyLoss(_ n: Int) -> Int {
-        guard mods.has(.glass) else { return n }
-        tac.glass += Float(n) * mods.c(.glass)
+        let x = lossExtra
+        guard x != 0 else { return n }
+        tac.glass += Float(n) * x
         let k = Int(tac.glass)
         tac.glass -= Float(k)
-        return min(count, n + k)
+        return max(0, min(count, n + k))
     }
 
     func noteLoss(_ n: Int, _ cause: LossCause) {
@@ -236,8 +240,9 @@ extension Simulation {
         case .barrel: stats.lostToBarrels += n
         case .gate: stats.lostToGates += n
         case .slam, .crush, .flood: stats.lostToBoss += n
-        case .spit, .charge, .spikes, .toll: stats.lostToHazards += n
+        case .spit, .charge, .spikes, .toll, .road, .fire, .leap: stats.lostToHazards += n
         }
+        if inBossFight && cause != .gate && cause != .toll && cause != .horde { mst.bossHitTaken = true }
         guard cause != .sacrifice else { return }
         if cause != .gate && cause != .toll {
             tac.wounded += Float(n)
@@ -285,6 +290,7 @@ extension Simulation {
         let hl = (e.depth ?? (kind == .wreck ? 8 : 1)) / 2
         obstacles.append(Obstacle(id: id(), kind: kind, x: e.x ?? 0, z: e.at + hl, halfWidth: (e.width ?? 2) / 2, halfLength: hl,
                                   loss: e.loss ?? 0.3))
+        dressObstacle(&obstacles[obstacles.count - 1], e)
     }
 
     func spawnAmp(_ e: StageEvent) {
@@ -332,9 +338,11 @@ extension Simulation {
                         let per = Float(count) / Float(max(1, soldiers.count))
                         let k = max(1, Int((Float(inside) * per * o.loss).rounded(.up)))
                         cue(.spikes, o.x, o.z)
+                        mst.roadHit = true
                         removeSoldiers(k, cause: .spikes, near: (o.x, o.z))
                     }
                 }
+            default: updateRoadHazard(&o)
             }
             obstacles[i] = o
         }
@@ -374,12 +382,13 @@ extension Simulation {
         if d.behavior == .riot { e.shield = e.maxHP * (d.power ?? 2); e.maxShield = e.shield }
         if d.behavior == .spitter { e.timer = rng.range(0.2, 1.6) }
         if d.behavior == .screamer { e.timer = 0.3 }
+        if d.behavior == .mender || d.behavior == .carrier { e.timer = rng.range(0.5, 1.5) }
     }
 
     func mutate(_ i: Int, _ m: Mutation?) {
-        let m = m ?? (rng.unit() < 0.5 ? .armor : .split)
+        let m = m ?? pickMutation()
         enemies[i].mutation = m
-        enemies[i].maxHP *= m == .armor ? 10 : 14
+        enemies[i].maxHP *= m == .armor ? 10 : (m == .split ? 14 : 12)
         enemies[i].hp = enemies[i].maxHP
         enemies[i].bite *= 6
     }
@@ -398,7 +407,7 @@ extension Simulation {
             for a in tac.auras where abs(a.0 - e.x) < 6 && abs(a.1 - e.z) < 9 { vz *= 1 + a.2; vx *= 1 + a.2; e.hasted = true; break }
         } else { e.hasted = false }
         if e.pinned > 0 { e.pinned -= dt; vz *= 0.5; vx *= 0.5 }
-        if e.stun > 0 { e.stun -= dt; vx = 0; vz = 0; return }
+        if e.stun > 0 && !(e.mode == 1 && (d.behavior == .leaper || d.behavior == .burrower)) { e.stun -= dt; vx = 0; vz = 0; return }
         let reach = d.reach ?? 20
         switch d.behavior {
         case .riot:
@@ -492,6 +501,7 @@ extension Simulation {
             if dist < reach { vz *= 0.5 }
             e.timer -= dt
             if e.timer <= 0 && dist < 26 { e.timer = 3.5; cue(.scream, e.x, e.z, every: 60) }
+        case .leaper, .burrower, .mender, .carrier: behaveNew(&e, d, dist: dist, holdZ: holdZ, vx: &vx, vz: &vz)
         default: break
         }
     }
@@ -519,6 +529,7 @@ extension Simulation {
         score += rules.scorePerDodge
         boostUntil = tick + ticks(rules.dodgeBoostTime * (1 + mods.p(.sidestep)))
         emit(.closeDodge)
+        if mods.has(.minelayer) { layMine(x: squadX, power: mods.p(.minelayer)) }
         if mods.has(.airstrike) {
             let dmg = max(10, dps) * mods.p(.airstrike)
             cue(.airstrike, x, squadZ + 12)
@@ -530,11 +541,11 @@ extension Simulation {
     /// Damage that gets through a shield or armor plates.
     func shieldHit(_ i: Int, _ dmg: Float, _ w: WeaponDef, angle: Float) -> Float {
         var dmg = dmg
-        let brk = (w.breaker ?? 1) * (mods.impact > 0 ? 1.6 : 1)
+        let brk = (w.breaker ?? 1) * (mods.impact > 0 ? 1.6 : 1) * (mods.corrode > 0 ? 2 : 1)
         if enemies[i].mutation == .armor { dmg *= min(1, 0.45 * brk) }
         guard enemies[i].shield > 0 else { return dmg }
         // Shots from a steep angle and arcs slip past the shield.
-        if w.kind == .arc || abs(angle) > 0.3 { return dmg }
+        if w.kind == .arc || w.kind == .flame || abs(angle) > 0.3 { return dmg }
         enemies[i].shield -= dmg * brk
         enemies[i].lastHit = tick
         enemies[i].active = true
@@ -560,6 +571,7 @@ extension Simulation {
 
     func onKill(_ e: Enemy, _ d: EnemyDef) {
         if d.behavior == .charger { endCharge(e, dodged: false) }
+        killed(e, d)
         if d.behavior == .screamer {
             for j in enemies.indices where enemies[j].alive && abs(enemies[j].x - e.x) < 6 && abs(enemies[j].z - e.z) < 9 {
                 enemies[j].stun = 1.2
@@ -641,7 +653,14 @@ extension Simulation {
                 tac.burstBudget -= 1
                 react(.shatter, x, z, 2.2, dmg * pr.power)
             }
-        case .inferno, .cluster, .rail, .venom: break
+        case .dragon:
+            if zones.count < 10 && rng.unit() < 0.04 { addZone(x, z, r: 2, dps: dmg * pr.power, time: 2.5) }
+        case .saw:
+            if tac.burstBudget >= 1 && rng.unit() < 0.2 {
+                tac.burstBudget -= 0.5
+                _ = cleave(x: x, z: z, r: 2.2, dmg: dmg * pr.power, knock: 2)
+            }
+        case .inferno, .cluster, .rail, .venom, .swarm: break
         }
     }
 
@@ -649,7 +668,16 @@ extension Simulation {
         guard let pr = w.proto else { return }
         switch pr.effect {
         case .inferno:
-            if zones.count < 10 { zones.append(BurnZone(x: x, z: z, r: w.splash * 1.2, dps: dmg * pr.power, until: tick + ticks(2.5))) }
+            addZone(x, z, r: w.splash * 1.2, dps: dmg * pr.power, time: 2.5)
+        case .swarm:
+            // Each missile releases two more that hunt fresh targets.
+            for _ in 0..<2 where projectiles.count < 400 {
+                guard let k = seekTarget(from: x + rng.range(-3, 3), range: w.range + 10), enemies[k].z > z + 1 else { continue }
+                var p = Projectile(x: x, z: z, vx: rng.range(-10, 10), vz: w.speed, startZ: z, range: enemies[k].z - z,
+                                   damage: dmg * pr.power, weapon: content.baseWeapon(weapon), alive: true)
+                p.seek = enemies[k].id
+                projectiles.append(p)
+            }
         case .cluster:
             for k in 0..<3 {
                 let a = Float(k) * 2.09 + Float(tick)
@@ -688,7 +716,7 @@ extension Simulation {
         var best: Int?, bz = Float.greatestFiniteMagnitude
         for i in enemies.indices {
             let e = enemies[i]
-            guard e.alive, e.z > squadZ + 2, e.z - squadZ < range, abs(e.x - squadX) < halfWidth + 2 else { continue }
+            guard e.alive, !e.hidden, e.z > squadZ + 2, e.z - squadZ < range, abs(e.x - squadX) < halfWidth + 2 else { continue }
             if (e.mutation != nil || content.enemies[e.def].special) && e.z < bz { bz = e.z; best = i }
         }
         return best
@@ -706,7 +734,7 @@ extension Simulation {
             s.ability = 3
             let back = Int((tac.wounded * min(0.9, (d.power ?? 0.4) * boost)).rounded())
             tac.wounded = 0
-            if back > 0 { addSoldiers(back); cue(.heal, s.x, s.z) }
+            if back > 0 && !has(.noMedkits) { addSoldiers(back); cue(.heal, s.x, s.z) }
         case .stomp:
             let cx = s.x, cz = s.z + 2
             var near = 0
@@ -721,6 +749,29 @@ extension Simulation {
             }
             tac.source = .weapons
             cue(.stomp, cx, cz)
+        case .engineer:
+            // Plates the squad with armor and patches up the vehicle.
+            s.ability = 4
+            let cap = max(6, Float(max(count, stats.peak)) * (d.power ?? 0.2) * boost)
+            var did = false
+            if armor < cap { armor = min(cap, armor + cap * 0.35); did = true }
+            for i in supports.indices where supports[i].armor < supports[i].maxArmor {
+                supports[i].armor = min(supports[i].maxArmor, supports[i].armor + supports[i].maxArmor * 0.3); did = true
+            }
+            if did { cue(.repair, s.x, s.z) }
+            if enemies.contains(where: { $0.active && $0.z - squadZ < 26 }) && !inBossFight { layMine(x: s.x, power: 0.6 * boost) }
+        case .drone:
+            // Marks the toughest enemy in sight, which then takes extra damage.
+            s.ability = 2
+            var best = -1, bh: Float = 0
+            for i in enemies.indices where enemies[i].alive && !enemies[i].hidden && enemies[i].z > squadZ && enemies[i].z < squadZ + 30 {
+                if enemies[i].hp > bh { bh = enemies[i].hp; best = i }
+            }
+            if best >= 0 {
+                enemies[best].corrode = 4
+                enemies[best].pinned = 2
+                cue(.mark, enemies[best].x, enemies[best].z, every: 200)
+            }
         case .gun, .ram: s.ability = 1000
         }
     }

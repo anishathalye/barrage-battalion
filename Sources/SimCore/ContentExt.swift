@@ -1,8 +1,8 @@
 import Foundation
 
-public enum Mutation: String, Codable, CaseIterable { case armor, split }
-public enum ObstacleKind: String, Codable, CaseIterable { case wreck, spikes }
-public enum SupportRole: String, Codable { case gun, medic, stomp, ram }
+public enum Mutation: String, Codable, CaseIterable { case armor, split, regen, volatile }
+public enum ObstacleKind: String, Codable, CaseIterable { case wreck, spikes, roller, snowball, door, vent }
+public enum SupportRole: String, Codable { case gun, medic, stomp, ram, engineer, drone }
 
 /// How a unit is drawn: its mesh in the model pack, animation rig, and scale.
 public struct LookDef: Codable {
@@ -28,6 +28,9 @@ public enum ProtoEffect: String, Codable {
     case flak       // hits burst
     case shatter    // every hit shatters
     case venom      // kills burst
+    case dragon     // flames leave the road burning
+    case saw        // discs grind through crowds
+    case swarm      // missiles split on the way
 }
 
 public struct CommanderDef: Codable {
@@ -56,12 +59,24 @@ public struct CommanderDef: Codable {
     public var contraband: Float?
     /// Act (1-based) that must be reached once before this commander is available.
     public var unlockAct: Int?
+    /// Share of gates that hide a gamble.
+    public var gamble: Float?
+    /// Seconds between mines laid ahead of the squad.
+    public var mines: Float?
+    public var startWeapon: String?
 }
 
 public struct RegionDef: Codable {
     public var id: String
     public var name: String
     public var music: String?
+    public var desc: String?
+    /// The road is dark and flares light it.
+    public var dark: Bool?
+    /// Speed at which fixed gates slide.
+    public var drift: Float?
+    /// Speed at which barrels roll.
+    public var rolling: Float?
 }
 
 public struct ActDef: Codable {
@@ -111,6 +126,12 @@ public struct PlanDef: Codable {
     public var bossHold: Float?
     /// Multiplier on the bite of the boss's escort.
     public var bossBite: Float?
+    /// Chance the boss is a champion with an extra attack.
+    public var champion: Float?
+    /// Number of ambushes along the road.
+    public var ambush: Int?
+    /// Depth used for picking chunks, when it differs from the route depth.
+    public var tier: Int?
 }
 
 public struct DirectorDef: Codable {
@@ -133,6 +154,12 @@ public struct DirectorDef: Codable {
     public var recruitCap: Float?
     /// Share of the stage's starting squad in the reinforcements a depleted squad finds.
     public var reinforce: Float?
+    /// Seconds a boss holds out before it enrages, as a multiple of its exposure time.
+    public var enrage: Float?
+    /// Share of boss health in weak-point damage that staggers it.
+    public var stagger: Float?
+    /// Damage multiplier on a boss outside its weak point.
+    public var hide: Float?
 }
 
 /// What the director drew for one run.

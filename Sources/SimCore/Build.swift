@@ -1,7 +1,7 @@
 import Foundation
 
 /// Everything a squad carries from one stage of a run into the next.
-public struct Loadout: Equatable {
+public struct Loadout: Equatable, Codable {
     public var count: Int
     public var weapon: Int
     public var weaponLevel = 1
@@ -17,6 +17,10 @@ public struct Loadout: Equatable {
     public var runSeed: UInt64?
     public var revived = false
     public var spite: Float = 0
+    public var side = -1
+    public var stages = 0
+    public var debt = 0
+    public var gatesTaken = 0
 
     public init(count: Int, weapon: Int) { self.count = count; self.weapon = weapon }
 
@@ -35,6 +39,8 @@ struct BuildMods {
     var ricochet: Float = 0, bounces = 0, ricochetRadius: Float = 0
     var split: Float = 0
     var impact: Float = 0
+    var corrode: Float = 0
+    var concuss: Float = 0
     var perks = [Int](repeating: -1, count: PerkKind.allCases.count)
     var power = [Float](repeating: 0, count: PerkKind.allCases.count)
     var threshold = [Float](repeating: 0, count: PerkKind.allCases.count)
@@ -47,56 +53,8 @@ struct BuildMods {
 }
 
 extension PerkKind {
-    var slot: Int {
-        switch self {
-        case .countermand: return 0
-        case .lastStand: return 1
-        case .reserves: return 2
-        case .recruiter: return 3
-        case .salvage: return 4
-        case .banker: return 5
-        case .sidestep: return 6
-        case .frenzy: return 7
-        case .demolitions: return 8
-        case .catalyst: return 9
-        case .bloodPact: return 10
-        case .rally: return 11
-        case .giantSlayer: return 12
-        case .bulwark: return 13
-        case .commander: return 14
-        case .marksman: return 15
-        case .medic: return 16
-        case .overwatch: return 17
-        case .scavenger: return 18
-        case .vengeance: return 19
-        case .twinGate: return 20
-        case .amplifier: return 21
-        case .corpseBomb: return 22
-        case .ram: return 23
-        case .overcharge: return 24
-        case .slug: return 25
-        case .airstrike: return 26
-        case .phalanx: return 27
-        case .momentum: return 28
-        case .bounty: return 29
-        case .secondWind: return 30
-        case .martyr: return 31
-        case .spite: return 32
-        case .mirror: return 33
-        case .wildfire: return 34
-        case .echo: return 35
-        case .closeQuarters: return 36
-        case .hunter: return 37
-        case .glass: return 38
-        case .blackMarket: return 39
-        case .overdraft: return 40
-        case .volatile: return 41
-        case .tunnel: return 42
-        case .cursed: return 43
-        case .hotBarrel: return 44
-        case .bloodMoney: return 45
-        }
-    }
+    static let slots: [PerkKind: Int] = Dictionary(uniqueKeysWithValues: allCases.enumerated().map { ($1, $0) })
+    var slot: Int { PerkKind.slots[self]! }
 }
 
 extension Simulation {
@@ -112,6 +70,7 @@ extension Simulation {
         l.path = path
         l.runSeed = runSeed
         l.revived = tac.revived; l.spite = tac.spite
+        l.side = mst.side; l.stages = mst.stages; l.debt = mst.debt; l.gatesTaken = mst.gatesTaken
         return l
     }
 
@@ -128,6 +87,7 @@ extension Simulation {
         t.lostToHazards += stats.lostToHazards; t.eliteKills += stats.eliteKills
         for i in t.damage.indices { t.damage[i] += stats.damage[i] }
         for (k, v) in stats.losses { t.losses[k, default: 0] += v }
+        for (k, v) in stats.tally { t.tally[k] = FeatBook.isPeak(k) ? max(t.tally[k] ?? 0, v) : (t.tally[k] ?? 0) + v }
         t.log.append(stageLog)
         if let w = stats.worst, w.share > (t.worst?.share ?? 0) { t.worst = w }
         return t
@@ -143,6 +103,7 @@ extension Simulation {
         // Survivors are scored once, when the run ends.
         l.score -= survivorScore
         let s = Simulation(content: content, stage: r, seed: seed, loadout: l)
+        s.origin.x = squadX
         s.squadX = squadX; s.targetX = squadX
         s.placeFormation()
         return s
@@ -150,7 +111,7 @@ extension Simulation {
 
     public var runGrade: String {
         guard outcome == .won else { return "F" }
-        return Simulation.grade(Float(carriedScore + score) / Float(max(1, content.run?.par ?? stage.par)))
+        return Simulation.grade(Float(carriedScore + score) / Float(max(1, content.run == nil ? stage.par : content.runPar)))
     }
 
     // MARK: Gaining items
@@ -166,6 +127,8 @@ extension Simulation {
             case .ricochet: m.ricochet = a.power; m.bounces = a.count ?? 1; m.ricochetRadius = a.radius ?? 4
             case .split: m.split = a.power
             case .impact: m.impact = a.power
+            case .corrosive: m.corrode = a.power
+            case .concussive: m.concuss = a.power
             }
         }
         for i in perks {
@@ -188,12 +151,14 @@ extension Simulation {
     /// Name of the reaction this item would unlock with the current build.
     public func synergy(_ r: RewardDef) -> String? {
         if let pr = protoProgress(r), pr.parts == 3, protosOpen { return "PROTOTYPE" }
-        let cold = mods.chill > 0, hot = mods.burn > 0
+        let cold = mods.chill > 0, hot = mods.burn > 0 || weaponDef.ignite != nil
         if let a = r.attachment.flatMap({ content.attachmentIndex($0) }) {
             switch content.attachmentDefs[a].kind {
-            case .cryo: return hasHeavy ? "SHATTER" : nil
+            case .cryo: return hasHeavy ? "SHATTER" : (mods.concuss > 0 ? "SHATTER" : nil)
             case .impact: return cold && !hasHeavy ? "SHATTER" : nil
-            case .incendiary: return hasShock ? "DETONATE" : nil
+            case .concussive: return cold && !hasHeavy ? "SHATTER" : nil
+            case .corrosive: return hot ? "MELTDOWN" : nil
+            case .incendiary: return hasShock ? "DETONATE" : (mods.corrode > 0 ? "MELTDOWN" : nil)
             case .shock: return hot && !hasShock ? "DETONATE" : nil
             default: return nil
             }
@@ -206,6 +171,7 @@ extension Simulation {
         if let w = r.weapon.flatMap({ content.weaponIndex($0) }) {
             if content.weapons[w].heavy == true, cold, !hasHeavy { return "SHATTER" }
             if content.weapons[w].kind == .arc, hot, !hasShock { return "DETONATE" }
+            if content.weapons[w].ignite != nil, !hot, hasShock { return "DETONATE" }
         }
         return nil
     }
@@ -233,7 +199,7 @@ extension Simulation {
                 for g in gates.indices where gates[g].shootable && !gates[g].used { gates[g].maxValue = overcharged(gates[g].maxValue) }
             case .amplifier:
                 if let e = enemies.first(where: { $0.z > squadZ + 30 }) { addAmp(before: e.z) }
-            default: break
+            default: gained(d)
             }
             if d.kind == .reserves {
                 let cap = Int(d.threshold ?? 150)
@@ -249,8 +215,10 @@ extension Simulation {
             var old: Int?
             // One unit per slot: a second vehicle or hero replaces the first.
             let slot = content.supportDefs[s].slot
-            if let k = supports.firstIndex(where: { content.supportDefs[$0.def].slot == slot }) { old = supports.remove(at: k).def }
-            else if supports.count >= (rules.maxSupports ?? 2) { old = supports.removeFirst().def }
+            let room = mods.has(.entourage) && slot == .flank ? 2 : 1
+            let same = supports.indices.filter { content.supportDefs[supports[$0].def].slot == slot }
+            if same.count >= room { old = supports.remove(at: same[0]).def }
+            else if supports.count >= supportSlots { old = supports.removeFirst().def }
             addSupport(s, instant: false)
             layout()
             emit(.gained(kind: .support, index: s, replaced: old))
@@ -281,6 +249,9 @@ extension Simulation {
             return ids[free[offerRNG.int(free.count)]]
         }
         func fallback() { r.damage = (r.damage ?? 0) + 0.2 }
+        let locks = !(content.locked ?? []).isEmpty
+        if has(.lone) && r.support != nil { r.support = nil; r.perk = r.perk ?? "*" }
+        if has(.pistol) && (r.weapon == "*" || r.weapon == "^") { r.weapon = nil; fallback() }
         if r.weapon == "*" {
             var w = drawWeapon()
             for _ in 0..<6 where taken.contains("w:" + (w ?? "")) { w = drawWeapon() }
@@ -290,10 +261,11 @@ extension Simulation {
         if let a = r.attachment {
             let ids = content.attachmentDefs.map { $0.id }
             let dup = content.attachmentIndex(a).map { attachments.contains($0) } ?? true
-            r.attachment = dup ? draw(ids, owned: attachments) : a
+            let open: (Int) -> Bool = { !locks || !self.content.isLocked("attachment", ids[$0]) }
+            r.attachment = dup ? draw(ids, owned: attachments, allow: open) : a
             // The first draw in a row leans toward a combo half the time, so combos stay within reach.
             if dup, !taken.contains(where: { ids.contains($0) }), offerRNG.unit() < 0.5 {
-                let combos = ids.indices.filter { !attachments.contains($0) && synergy(RewardDef(attachment: ids[$0])).map { $0 != "PROTOTYPE" } ?? false }
+                let combos = ids.indices.filter { !attachments.contains($0) && open($0) && synergy(RewardDef(attachment: ids[$0])).map { $0 != "PROTOTYPE" } ?? false }
                 if !combos.isEmpty { r.attachment = ids[combos[offerRNG.int(combos.count)]] }
             }
             if let x = r.attachment { taken.append(x) } else { fallback() }
@@ -311,9 +283,10 @@ extension Simulation {
                     if k == .commander && self.supports.isEmpty && self.isRun { return false }
                     if (k == .phalanx && self.mods.has(.momentum)) || (k == .momentum && self.mods.has(.phalanx)) { return false }
                     if k == .reserves && self.leader?.cap != nil { return false }
-                    if k == .wildfire && self.mods.burn <= 0 { return false }
+                    if k == .wildfire && self.mods.burn <= 0 && self.weaponDef.ignite == nil { return false }
                     if k == .echo && self.stage.route?.depth ?? 0 > 3 { return false }
-                    return true
+                    if locks && self.content.isLocked("perk", ids[i]) { return false }
+                    return self.perkFits(k)
                 }
                 r.perk = draw(ids, owned: perks) { ok($0) && (contra || pool == nil || pool!.contains(ids[$0])) } ?? draw(ids, owned: perks, allow: ok)
                 if !contra, !taken.contains(where: { ids.contains($0) }), protosOpen, offerRNG.unit() < (content.director?.protoChance ?? 0.3) {
@@ -334,7 +307,8 @@ extension Simulation {
             if dup {
                 let defs = content.supportDefs
                 let busy = owned.map { defs[$0].slot }
-                r.support = draw(ids, owned: owned) { !busy.contains(defs[$0].slot) } ?? draw(ids, owned: owned)
+                let open: (Int) -> Bool = { !locks || !self.content.isLocked("support", ids[$0]) }
+                r.support = draw(ids, owned: owned) { !busy.contains(defs[$0].slot) && open($0) } ?? draw(ids, owned: owned, allow: open)
             }
             if let x = r.support { taken.append(x) } else { fallback() }
         }
@@ -369,6 +343,11 @@ extension Simulation {
             spawnGates(defs, z: z, drift: 0)
             z += 34
         }
+        if let more = route.bonus, !more.isEmpty {
+            let w = rules.roadHalfWidth * 2 / Float(more.count)
+            spawnGates(more.enumerated().map { i, r in GateDef(x: -rules.roadHalfWidth + w * (Float(i) + 0.5), width: w - 0.2, reward: r) }, z: z, drift: 0)
+            z += 34
+        }
         let next = forkOptions((route.next ?? []).compactMap { content.stageIndex($0) })
         guard !next.isEmpty else { return }
         let w = rules.roadHalfWidth * 2 / Float(next.count)
@@ -383,6 +362,8 @@ extension Simulation {
         var g = gates[i]
         gates[i].taken = true
         g.taken = true
+        let passed = g
+        defer { if passed.route < 0 { passedGate(passed) } }
         if g.route >= 0 {
             chosenRoute = g.route
             emit(.routeChosen(stage: g.route))
@@ -415,6 +396,8 @@ extension Simulation {
             return
         }
         var delta = g.apply(count) - count
+        if g.dark { g.dark = false; gates[i].dark = false }
+        if g.mystery { gates[i].mystery = false }
         if delta < 0 && mods.has(.countermand) && !countermandUsed {
             countermandUsed = true
             if g.mult > 0 { g.mult = countermanded(g.mult) } else { g.value = -g.value }
@@ -436,6 +419,7 @@ extension Simulation {
                 if extra > 0 { delta += max(1, Int(Float(extra) * mods.p(.mirror))); break }
             }
         }
+        if g.mystery || !perks.isEmpty { delta = gateDelta(delta, g) }
         emit(.gateTaken(gate: g, delta: delta))
         if delta > 0 { stats.rewards += 1; addSoldiers(delta) } else if delta < 0 {
             removeSoldiers(-delta, cause: .gate)
@@ -458,7 +442,7 @@ extension Simulation {
     }
 
     public var currentRate: Float {
-        let base = rateMult * (1 + mods.p(.hotBarrel))
+        let base = rateMult * (1 + mods.p(.hotBarrel)) * masteryRate
         return mods.has(.frenzy) ? base * (1 + min(mods.t(.frenzy), Float(streak) * mods.p(.frenzy))) : base
     }
 
@@ -497,6 +481,17 @@ extension Simulation {
                 react(.shatter, x, z, rx.shatterRadius, extra * 0.5)
             }
             let burning = enemies[i].burn > 0
+            if squad && mods.concuss > 0 && !heavy && enemies[i].chill > 0 && tick - enemies[i].lastHit > 15 {
+                enemies[i].chill = 0
+                let extra = dmg * rx.shatter * 0.6 * reactionScale
+                dmg += extra
+                react(.shatter, x, z, rx.shatterRadius, extra * 0.5)
+            }
+            if enemies[i].corrode > 0 && (burning || (squad && mods.burn > 0)) && (enemies[i].id + tick) % 7 == 0 {
+                let extra = dmg * rx.detonate * 0.6 * reactionScale
+                dmg += extra
+                react(.corrode, x, z, rx.detonateRadius, extra * 0.5)
+            }
             if (shock && burning) || (squad && mods.burn > 0 && enemies[i].shock > 0 && !burning) {
                 enemies[i].burn = 0; enemies[i].shock = 0
                 let extra = max(dmg, enemies[i].burnDPS) * rx.detonate * reactionScale
@@ -507,6 +502,7 @@ extension Simulation {
             }
         }
         if squad {
+            if mods.corrode > 0 { enemies[i].corrode = 3 }
             if mods.burn > 0 {
                 enemies[i].burnDPS = max(enemies[i].burn > 0 ? enemies[i].burnDPS : 0, dmg * mods.burn / mods.burnTime)
                 enemies[i].burn = mods.burnTime
@@ -553,7 +549,9 @@ extension Simulation {
     }
 
     func arc(from i: Int, x: Float, z: Float, n: Int, r: Float, dmg: Float) {
-        var left = n
+        let cd = mods.p(.conductor)
+        let r = r * (1 + cd)
+        var left = n + (cd > 0 ? Int(mods.t(.conductor, 2)) : 0)
         var px = x, pz = z
         var hits: [Int] = []
         grid.forEach(x: x, z: z, radius: r) { j in
@@ -575,12 +573,14 @@ extension Simulation {
         let def = content.bosses[b.def]
         var d = dmg * (1 + mods.p(.giantSlayer))
         if squad, weaponDef.proto != nil { d *= 1.2 }
-        if let wr = def.weakRadius, abs(x - (b.x + b.weakX)) < wr {
-            d *= (def.weakMultiplier ?? 1.5) * (1 + mods.p(.marksman))
+        let weak = def.weakRadius.map { abs(x - (b.x + b.weakX)) < $0 } ?? false
+        if fierce { d *= fierceHit(&b, def, dmg: dmg, weak: weak, squad: squad) }
+        if weak {
+            d *= (def.weakMultiplier ?? 1.5) * (1 + mods.p(.marksman) + mods.p(.spotlight))
             b.weakLastHit = tick
             stats.weakDamage += d
         }
-        if b.exposed {
+        if b.exposed && !fierce {
             // Damage climbs ever faster once the boss is exposed, so no fight drags on.
             let t = max(0, Float(tick - bossStartTick) * dt - exposeTime(def))
             d *= 1.25 + (def.exposeRamp ?? 0.1) * t * (1 + t * 0.3)
@@ -604,6 +604,9 @@ extension Simulation {
                 }
                 if mods.shock > 0 { d += dmg * mods.shock * share }
                 if mods.ricochet > 0 { d += dmg * mods.ricochet * share }
+                if mods.corrode > 0 { d += dmg * mods.corrode * 0.6 }
+                if mods.concuss > 0 { d += dmg * 0.1 }
+                if let ig = weaponDef.ignite { d += dmg * ig * 0.3 }
                 if mods.has(.closeQuarters) { d *= 1 + mods.p(.closeQuarters) * 0.5 }
             }
         }
@@ -659,7 +662,7 @@ extension Simulation {
         let heavy = d.heavy == true, shock = d.shock == true
         let speed: Float = heavy ? 40 : 70
         // Support units hold their own lane, reaching a little to either side.
-        let reach: Float = d.slow != nil ? 5 : 3.5
+        let reach: Float = d.role == .drone ? 11 : (d.slow != nil ? 5 : 3.5)
         var tx = s.x, tz = Float.greatestFiniteMagnitude
         var found = false
         for b in barrels where b.alive && b.style != .bomb && b.group == 0 && b.z > z0 && b.z - z0 < d.range && abs(b.x - s.x) < reach && b.z < tz {
@@ -670,10 +673,11 @@ extension Simulation {
         }
         if !found {
             var best = Float.greatestFiniteMagnitude
-            for e in enemies where e.alive && e.z > z0 + 1 && e.z - z0 < d.range && abs(e.x - s.x) < reach + 1 {
+            for e in enemies where e.alive && !e.hidden && e.z > z0 + 1 && e.z - z0 < d.range && abs(e.x - s.x) < reach + 1 {
                 // Prefer targets that set off a reaction.
                 var c = e.z - z0 + abs(e.x - s.x)
                 if (heavy && e.chill > 0) || (shock && e.burn > 0) { c -= 8 }
+                if d.role == .drone && (e.corrode > 0 || e.mutation != nil) { c -= 12 }
                 if c < best { best = c; tx = e.x; tz = e.z; found = true }
             }
             if inBossFight, let b = boss, !found || best > 6 {

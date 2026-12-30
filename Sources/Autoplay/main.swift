@@ -4,6 +4,7 @@ import SimCore
 // Headless balance harness.
 //   autoplay [--content path] [--stage N [--seed N]] [--runs N] [--bots a,b] [--prefs a,b] [--trace] [--check]
 //            [--run [--route 0|1] [--fav id,id] [--threat N] [--twist N] [--seed N] [--commander id] [--layouts] [--brief]]
+//            [--mode endless|rush] [--mutators a,b] [--region id] [--locked] [--feats] [--limit N] [--op id]
 
 var args = Array(CommandLine.arguments.dropFirst())
 func opt(_ name: String) -> String? {
@@ -22,17 +23,24 @@ do { content = try Content.load(from: URL(fileURLWithPath: path)) } catch {
     FileHandle.standardError.write("failed to load \(path): \(error)\n".data(using: .utf8)!)
     exit(2)
 }
-let stages: [Int] = opt("--stage").flatMap { Int($0) }.map { [$0 - 1] } ?? content.operations
+let stages: [Int] = opt("--stage").flatMap { Int($0) }.map { [$0 - 1] } ?? opt("--op").flatMap { content.stageIndex($0) }.map { [$0] }
+    ?? opt("--from").flatMap { Int($0) }.map { f in content.operations.filter { $0 >= f - 1 } } ?? content.operations
+let mode = opt("--mode")
+let mutators = (opt("--mutators") ?? "").split(separator: ",").map(String.init)
+let locked = args.contains("--locked") ? content.lockable : []
+let region = opt("--region")
+let depthLimit = opt("--limit").flatMap { Int($0) } ?? 999
 
 func describe(_ r: RewardDef) -> String {
     r.weapon ?? r.attachment ?? r.perk ?? r.support ?? (r.blast != nil ? "bomb" : r.troops.map { "+\($0)" } ?? "boost")
 }
 
 func run(_ stage: Int, _ skill: BotSkill, _ pref: BotPreference, _ seed: UInt64, trace: Bool = false, sim given: Simulation? = nil) -> Simulation {
-    let sim = given ?? Simulation(content: content, stage: stage, seed: seed)
+    let sim = given ?? Simulation(content: content.forOperation(stage), stage: stage, seed: seed)
     sim.recordEvents = trace
     let bot = Bot(skill: skill, preference: pref, seed: seed)
     bot.route = opt("--route").flatMap { Int($0) }
+    bot.region = region
     bot.favorites = (opt("--fav") ?? "").split(separator: ",").map(String.init)
     let limit = content.rules.tickRate * 600
     while sim.outcome == .running && sim.tick < limit {
@@ -76,7 +84,7 @@ let forcedTwist = opt("--twist").flatMap { Int($0) }
 let seedBase = UInt64(opt("--seed") ?? "2") ?? 2
 let commander = opt("--commander").flatMap { content.commanderIndex($0) ?? Int($0) } ?? 0
 var runCache: [Int: Content] = [:]
-for t in 0..<max(1, content.twists.count) { runCache[t] = content.forRun(threat: threat, twist: t, commander: commander) }
+for t in 0..<max(1, content.twists.count) { runCache[t] = content.forRun(threat: threat, twist: t, commander: commander, mode: mode, mutators: mutators, locked: locked) }
 func runContent(_ seed: UInt64) -> Content { runCache[forcedTwist ?? content.twist(for: seed)] ?? content }
 
 struct StageResult {
@@ -90,6 +98,7 @@ struct RunResult {
     var stats = Stats()
     var score = 0.0
     var ids: [String] = []
+    var feats: [String: Int] = [:]
 }
 
 func playRun(_ first: Int, _ skill: BotSkill, _ pref: BotPreference, _ seed: UInt64, trace tr: Bool) -> RunResult {
@@ -102,15 +111,17 @@ func playRun(_ first: Int, _ skill: BotSkill, _ pref: BotPreference, _ seed: UIn
         let won = sim.outcome == .won
         let log = sim.stageLog
         out.stages.append(StageResult(depth: sim.stage.route?.depth ?? 0, stage: sim.stageIndex, boss: log.boss, weapon: sim.weapon,
-                                      won: won, reachedBoss: sim.stats.bossSeconds > 0, start: start, power: power,
+                                      won: won, reachedBoss: sim.stats.squadAtBoss > 0, start: start, power: power,
                                       atBoss: Double(sim.stats.squadAtBoss), seconds: Double(sim.time), fight: Double(sim.stats.bossSeconds),
                                       lossShare: Double(log.lost) / Double(max(1, sim.stats.peak))))
         if won { cleared += 1 }
+        if out.stages.count >= depthLimit { break }
         guard let next = sim.nextStage(seed: seed &+ UInt64(cleared) &* 1000) else { break }
         sim = next
     }
     out.won = sim.outcome == .won
     out.stats = sim.totalStats
+    out.feats = sim.featStats
     out.score = Double(sim.carriedScore + sim.score)
     out.ids = sim.attachments.map { content.attachmentDefs[$0].id } + sim.perks.map { content.perkDefs[$0].id }
         + sim.supports.map { content.supportDefs[$0.def].id } + sim.path.dropFirst().map { content.stages[$0].id }
@@ -126,9 +137,9 @@ final class Results: @unchecked Sendable {
     init(_ n: Int) { items = Array(repeating: RunResult(), count: n) }
 }
 
-if args.contains("--run"), let rd = content.run, let first = content.stageIndex(rd.start) {
+if args.contains("--run") || mode != nil, let rd = content.run, let first = runCache[0]?.runStart {
     let who = content.commanderDefs.indices.contains(commander) ? content.commanderDefs[commander].name : "-"
-    print("\n== Run: \(rd.name), threat \(threat), \(who) ==")
+    print("\n== Run: \(runCache[0]?.mode?.name ?? rd.name), threat \(threat), \(who)\(mutators.map { ", " + $0 }.joined()) ==")
     var picks: [String: (Int, Int)] = [:]
     var all: [StageResult] = []
     for skill in skills {
@@ -153,6 +164,8 @@ if args.contains("--run"), let rd = content.run, let first = content.stageIndex(
             print(String(format: "%@ win %.0f%%  cleared %.1f  time %.0fs (wins %.0fs)  score %.0f  dodges %.0f  reactions %.0f  elites %.0f",
                          name, win, avg { Double($0.stages.filter { $0.won }.count) }, avg { $0.stages.reduce(0) { $0 + $1.seconds } }, winTime,
                          avg { $0.score }, avg { Double($0.stats.dodges) }, avg { Double($0.stats.reactions) }, avg { Double($0.stats.eliteKills) }))
+            let dead = rs.filter { !$0.won }
+            print("  deaths at boss \(dead.filter { $0.stages.last?.reachedBoss == true }.count) of \(dead.count)")
             print("  " + LossCause.allCases.compactMap { c -> String? in
                 let v = avg { Double($0.stats.losses[c] ?? 0) }
                 return v >= 0.5 ? "\(c.rawValue) \(f(v))" : nil }.joined(separator: "  "))
@@ -161,10 +174,10 @@ if args.contains("--run"), let rd = content.run, let first = content.stageIndex(
             print("  damage: " + DamageSource.allCases.map { "\($0) \(f(dmg[$0.rawValue] / tot * 100))%" }.joined(separator: "  "))
             if skill != .idle && skill != .random {
                 print("  " + ["stage", "n", "pass%", "@boss%", "start", "plan", "power", "plan", "@boss", "plan", "lost%", "time", "fight", "maxF"].map { pad($0, 7) }.joined())
-                for d in 0..<rd.length {
+                for d in 0..<(runCache[0]?.runLength ?? rd.length) {
                     let s = st.filter { $0.depth == d }
                     guard !s.isEmpty else { continue }
-                    let plan = content.stages.first { $0.route?.depth == d }?.plan
+                    let plan = content.stages[s[0].stage].plan
                     let b = s.filter { $0.reachedBoss }
                     func m(_ a: [StageResult], _ g: (StageResult) -> Double) -> Double { a.isEmpty ? 0 : a.reduce(0) { $0 + g($1) } / Double(a.count) }
                     let row: [Double] = [Double(d + 1), Double(s.count), m(s) { $0.won ? 100 : 0 }, m(s) { $0.reachedBoss ? 100 : 0 },
@@ -174,6 +187,13 @@ if args.contains("--run"), let rd = content.run, let first = content.stageIndex(
                     print("  " + row.map { pad(f($0), 7) }.joined())
                 }
             }
+            if args.contains("--feats") {
+                for ft in content.featDefs {
+                    let hit = avg { ($0.feats[ft.stat] ?? 0) >= ft.goal ? 100 : 0 }
+                    print("  " + pad(ft.id, 20) + pad(ft.stat, 20) + pad("\(ft.goal)", 9) + pad(f(hit) + "%", 6) + String(format: "avg %.1f", avg { Double($0.feats[ft.stat] ?? 0) }) + (ft.total == true ? " (total)" : ""))
+                }
+            }
+            if args.contains("--each") { for (k, r) in rs.enumerated() { print("  #\(seedBase + UInt64(k)) " + r.stages.map { f($0.atBoss) }.joined(separator: ",") + " " + r.ids.filter { !$0.hasPrefix("run-") && !$0.hasPrefix("e:") }.joined(separator: " ")) } }
             for r in rs { for i in r.ids { let o = picks[i] ?? (0, 0); picks[i] = (o.0 + 1, o.1 + (r.won ? 1 : 0)) } }
             if check {
                 if skill == .expert && win < 80 { print("FAIL: expert run win rate below 80%"); failed = true }
@@ -193,6 +213,8 @@ if args.contains("--run"), let rd = content.run, let first = content.stageIndex(
     }
     table("weapons", { content.weapons[$0.weapon].id })
     table("bosses", { s in s.reachedBoss ? s.boss.map { content.bosses[$0].id } : nil })
+    table("regions", { content.stages[$0.stage].region })
+    table("risk", { (content.stages[$0.stage].route?.depth ?? 0) == 0 ? nil : ((content.stages[$0.stage].route?.threat ?? 0) >= 3 ? "elite" : "safe") })
     if args.contains("--layouts") { table("routes", { content.stages[$0.stage].id }) }
     if !args.contains("--brief") {
         print("\npicks (taken, win%):")
@@ -200,14 +222,14 @@ if args.contains("--run"), let rd = content.run, let first = content.stageIndex(
     }
 }
 
-for st in (args.contains("--run") ? [] : stages) {
+for st in (args.contains("--run") || mode != nil ? [] : stages) {
     print("\n== Stage \(st + 1): \(content.stages[st].name) (\(Int(content.stages[st].length)) m) ==")
-    print(pad("bot", 18) + ["win%", "time", "left", "peak", "@boss", "fight", "maxF", "dodge", "miss", "-horde", "-brl", "-gate", "-boss", "score", "-strk"].map { pad($0, 7) }.joined())
+    print(pad("bot", 18) + ["win%", "time", "left", "peak", "@boss", "fight", "maxF", "dodge", "miss", "-horde", "-brl", "-gate", "-boss", "score", "-strk", "-road", "goal%"].map { pad($0, 7) }.joined())
     for skill in skills {
         for pref in (skill == .idle || skill == .random ? [.balanced] : prefs) {
             let n = skill == .idle ? min(runs, 3) : runs
-            var acc = [Double](repeating: 0, count: 15)
-            var wins = 0.0, maxF = 0.0
+            var acc = [Double](repeating: 0, count: 17)
+            var wins = 0.0, maxF = 0.0, goalSum = 0.0
             for r in 0..<n {
                 var given: Simulation?
                 if let d = content.stages[st].route?.depth, d > 0 {
@@ -221,13 +243,16 @@ for st in (args.contains("--run") ? [] : stages) {
                 let row: [Double] = [sim.outcome == .won ? 100 : 0, Double(sim.time), Double(sim.count), Double(s.peak),
                                      Double(s.squadAtBoss), Double(s.bossSeconds), 0, Double(s.dodges),
                                      Double(s.barrelsMissed), Double(s.lostToHorde), Double(s.lostToBarrels),
-                                     Double(s.lostToGates), Double(s.lostToBoss), Double(sim.score), Double(s.lostToStrikes)]
+                                     Double(s.lostToGates), Double(s.lostToBoss), Double(sim.score), Double(s.lostToStrikes),
+                                     Double([LossCause.spikes, .flood, .road, .fire, .spit, .charge, .leap].reduce(0) { $0 + (s.losses[$1] ?? 0) }),
+                                     sim.outcome == .won && (content.stages[st].op?.goal.map { sim.met($0) } ?? false) ? 100 : 0]
+                if let g = content.stages[st].op?.goal { goalSum += Double(sim.featStats[g.stat] ?? 0) / Double(n) }
                 for i in row.indices { acc[i] += row[i] / Double(n) }
                 if s.bossSeconds > 0 { wins += 1; maxF = max(maxF, Double(s.bossSeconds)) }
             }
             // Fight length is averaged over the fights that were won.
             acc[5] = acc[5] * Double(n) / max(1, wins); acc[6] = maxF
-            print(pad(prefs.count > 1 ? "\(skill.rawValue)/\(pref.rawValue)" : skill.rawValue, 18) + acc.map { pad(f($0), 7) }.joined())
+            print(pad(prefs.count > 1 ? "\(skill.rawValue)/\(pref.rawValue)" : skill.rawValue, 18) + acc.map { pad(f($0), 7) }.joined() + (content.stages[st].op?.goal.map { " \($0.stat)=" + String(format: "%.1f", goalSum) } ?? ""))
             if check {
                 if skill == .expert && acc[0] < 90 { print("FAIL: expert win rate below 90%"); failed = true }
                 if skill == .idle && acc[0] > 0 { print("FAIL: idle bot wins"); failed = true }

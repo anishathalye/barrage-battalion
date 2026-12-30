@@ -538,7 +538,8 @@ def stampede(s, n, secs, threat):
 
 import content_run
 import sys
-content = content_run.build(sys.modules[__name__])
+import content_mastery
+content = content_mastery.build(sys.modules[__name__], content_run.build(sys.modules[__name__]))
 for s in content["stages"]: s["par"] = int(s["par"])
 with open(os.environ.get("OUT", os.path.join(ROOT, "Content", "content.json")), "w") as f:
     # Chunk events go one per line to keep the file compact.

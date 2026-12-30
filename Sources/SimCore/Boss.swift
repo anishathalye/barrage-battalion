@@ -9,7 +9,7 @@ extension Simulation {
         return best
     }
 
-    func exposeTime(_ def: BossDef) -> Float { (def.exposeAfter ?? 30) * (stage.plan?.bossHold ?? 1) }
+    func exposeTime(_ def: BossDef) -> Float { (def.exposeAfter ?? 30) * (stage.plan?.bossHold ?? stage.op?.hold ?? 1) }
 
     func damageBoss(_ dmg: Float, x: Float? = nil) {
         guard var b = boss, b.mode != .dead else { return }
@@ -44,6 +44,8 @@ extension Simulation {
         boss = b
         if b.armHP <= 0 {
             emit(.armBroken(x: b.x + (def.armOffset ?? 2), z: b.z - def.radius))
+            tally("arms")
+            mst.queue.removeAll()
             hazards.removeAll { !$0.done }
             for g in gates.indices { gates[g].hijackAt = 0 }
             b.hp -= b.maxHP * (def.armBreakDamage ?? 0.1)
@@ -72,7 +74,8 @@ extension Simulation {
         barrels.removeAll()
         gates.removeAll()
         emit(.bossDied(x: b.x, z: b.z))
-        if mods.has(.medic) {
+        bossKilled(b)
+        if mods.has(.medic) && !has(.noMedkits) {
             let lost = stats.lostToHorde + stats.lostToBarrels + stats.lostToBoss + stats.lostToStrikes + stats.lostToHazards
             let back = Int((Float(lost) * mods.p(.medic)).rounded())
             if back > 0 { addSoldiers(back); trigger(.medic) }
@@ -126,7 +129,16 @@ extension Simulation {
             b.weakX = spots[(cur + 1 + rng.int(2)) % 3]
             b.weakNext = tick + ticks(def.weakPeriod ?? 4)
         }
-        if def.exposeAfter != nil, !b.exposed, Float(tick - bossStartTick) * dt > exposeTime(def) {
+        let fierce = self.fierce
+        var rage: Float = 0
+        if fierce {
+            let limit = exposeTime(def) * (content.director?.enrage ?? 1)
+            let t = Float(tick - bossStartTick) * dt - limit
+            if t > 0 {
+                if !b.enraged { b.enraged = true; cue(.enrage, b.x, b.z) }
+                rage = t
+            }
+        } else if def.exposeAfter != nil, !b.exposed, Float(tick - bossStartTick) * dt > exposeTime(def) {
             b.exposed = true
             emit(.bossExposed)
         }
@@ -147,7 +159,7 @@ extension Simulation {
             for i in b.twins.indices {
                 if !b.twins[i].down { b.twins[i].hp = max(0, b.twins[i].hp - drain) }
                 if b.twins[i].down && b.twins[i].reviveAt == 0 { b.twins[i].reviveAt = tick + ticks(def.pair ?? 8) }
-                if b.twins[i].down && tick >= b.twins[i].reviveAt && !b.exposed && b.twins.contains(where: { !$0.down }) {
+                if b.twins[i].down && tick >= b.twins[i].reviveAt && !b.exposed && rage < 15 && b.twins.contains(where: { !$0.down }) {
                     b.twins[i].hp = b.twins[i].maxHP * 0.4
                     b.twins[i].reviveAt = 0
                     cue(.twinUp, b.twins[i].x, b.z)
@@ -170,12 +182,18 @@ extension Simulation {
         } else if rushing && b.mode == .recover {
             b.z += (b.rushFrom - b.z) * min(1, dt * 3)
         } else {
-            if gap > def.minDistance && b.mode != .windup { b.z -= ph.speed * dt }
+            if gap > def.minDistance && b.mode != .windup && tick >= b.staggerUntil { b.z -= (ph.speed + (b.enraged ? 1.5 : 0)) * dt }
             if let hx = b.homeX { b.x += clamp(hx - b.x, -4 * dt, 4 * dt) }
             else if b.mode != .windup && b.twins.isEmpty { b.x += clamp(squadX * 0.5 - b.x, -1.2 * dt, 1.2 * dt) }
         }
+        if has(.lastCall) && !b.enraged && gap > def.minDistance + 0.05 {
+            b.crush += max(0.3, 100 * b.squadScale * def.crushPerSecond * 0.25) * dt
+            if b.crush >= 1 { let n = Int(b.crush); b.crush -= Float(n); removeSoldiers(n, cause: .crush, near: (b.x, b.z)) }
+        }
         if gap <= def.minDistance + 0.05 && !rushing {
-            b.crush += max(2, 100 * b.squadScale * def.crushPerSecond) * dt
+            // An enraged boss grinds harder every second, so a fight that drags on is lost.
+            let fury: Float = b.enraged ? 1.5 + rage * rage * 0.02 : 1
+            b.crush += max(2, 100 * b.squadScale * def.crushPerSecond) * fury * dt
             if b.crush >= 1 {
                 let n = Int(b.crush)
                 b.crush -= Float(n)
@@ -199,8 +217,10 @@ extension Simulation {
             switch b.mode {
             case .idle, .recover:
                 var chosen: AttackDef?
-                for _ in 0..<ph.attacks.count {
-                    let a = ph.attacks[b.attackIndex % ph.attacks.count]
+                var attacks = ph.attacks
+                if b.champion { attacks.append(def.champion ?? Simulation.championAttack) }
+                for _ in 0..<attacks.count {
+                    let a = attacks[b.attackIndex % attacks.count]
                     b.attackIndex += 1
                     if a.needsArm == true && !b.hasArm { continue }
                     chosen = a
@@ -214,6 +234,7 @@ extension Simulation {
                     if a.kind == .rush { b.rushFrom = b.z }
                     if a.kind == .flood { b.homeX = squadX >= 0 ? 2.4 : -2.4 }
                     beginAttack(a, boss: b, hitAt: b.modeEnd)
+                    beginNewAttack(a, boss: &b, hitAt: b.modeEnd)
                     emit(.bossWindup(kind: a.kind))
                 } else {
                     b.modeEnd = tick + ticks(1)
@@ -222,12 +243,19 @@ extension Simulation {
                 if let a = b.current { finishAttack(a, boss: b) }
                 b.mode = .recover
                 b.modeStart = tick
-                b.modeEnd = tick + ticks(b.current?.recover ?? 1)
+                b.modeEnd = tick + ticks((b.current?.recover ?? 1) * (b.enraged ? 0.6 : 1) * (b.champion ? 0.85 : 1))
+                // Let a barrage or a rockslide finish before the next attack.
+                if let q = mst.queue.last { b.modeEnd = max(b.modeEnd, q.at + ticks(q.warn + 0.5)) }
+                if let o = obstacles.filter({ !$0.hit && $0.moving }).max(by: { $0.z < $1.z }) {
+                    b.modeEnd = max(b.modeEnd, tick + ticks(max(0, (o.z - squadZ) / o.speed - 0.6)))
+                }
             default: break
             }
         }
         boss = b
     }
+
+    static let championAttack = AttackDef(kind: .barrage, windup: 1.4, recover: 2.2, loss: 0.45, count: 2, duration: 1.2)
 
     /// Escort bites and supply drops are authored for a squad of 100. Each stage fixes the
     /// scale in its data, so the numbers never depend on how the player is doing.
@@ -338,7 +366,7 @@ extension Simulation {
             if hazards[i].accum >= 1 {
                 let n = Int(hazards[i].accum)
                 hazards[i].accum -= Float(n)
-                removeSoldiers(n, cause: .flood, near: (h.x, squadZ))
+                removeSoldiers(n, cause: h.kind == .fire ? .fire : .flood, near: (h.x, squadZ))
             }
         }
         for i in hazards.indices where !hazards[i].done && hazards[i].kind == .charge {
@@ -348,9 +376,11 @@ extension Simulation {
         for i in hazards.indices where i < hazards.count && !hazards[i].done && hazards[i].kind != .charge && tick >= hazards[i].hitAt {
             hazards[i].done = true
             let h = hazards[i]
-            let cause: LossCause = h.kind == .spit ? .spit : h.kind == .flood ? .flood : (h.z == nil ? .slam : .strike)
+            let cause: LossCause = h.kind == .spit ? .spit : h.kind == .flood ? .flood : h.kind == .leap ? .leap : h.kind == .fire ? .fire : (h.z == nil ? .slam : .strike)
             if h.kind == .spit { cue(.acid, h.x, squadZ) }
             else if h.kind == .flood { cue(.flood, h.x, squadZ) }
+            else if h.kind == .leap { cue(.chargeHit, h.x, squadZ) }
+            else if h.kind == .fire { cue(.vent, h.x, squadZ) }
             else if let z = h.z { emit(.strike(x: h.x, z: z, halfWidth: h.halfWidth)) }
             else { emit(.bossSlam(x: h.x, halfWidth: h.halfWidth)) }
             guard !soldiers.isEmpty else { continue }

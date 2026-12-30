@@ -83,6 +83,11 @@ public struct Gate {
     public var hijackAt = 0
     public var hijacked = false
     public var drained = false
+    /// Hidden until taken.
+    public var mystery = false
+    /// Hidden by darkness until lit or close.
+    public var dark = false
+    public var hidden: Bool { mystery || dark }
 
     public var isChoice: Bool { reward != nil && sacrifice == 0 }
     public var isSpecial: Bool { reward != nil || route >= 0 }
@@ -115,6 +120,11 @@ public struct Barrel {
     public var group: Int = 0
     /// Rolling barrels from a twist still hurt on contact.
     public var rolling = false
+    /// Tick at which a pod hatches.
+    public var hatch = 0
+    public var brood = 0
+    public var broodHP: Float = 1
+    public var broodBite: Float = 1
 }
 
 public struct Enemy {
@@ -147,6 +157,13 @@ public struct Enemy {
     public var stun: Float = 0
     public var pinned: Float = 0
     public var hasted = false
+    public var corrode: Float = 0
+    public var marked = false
+    /// Under the road or in the air, out of reach of gunfire.
+    public var hidden = false
+    public var lift: Float = 0
+    public var fromZ: Float = 0
+    public var shoved = false
 }
 
 public struct Projectile {
@@ -167,6 +184,8 @@ public struct Projectile {
     public var hops = 0
     public var amped = false
     public var slug = false
+    public var seek = 0
+    public var walls = 0
 }
 
 public struct Hazard {
@@ -192,7 +211,7 @@ public struct Hazard {
     public var live: Bool { !done || linger > 0 }
 }
 
-public enum HazardKind { case slam, spit, charge, flood, rush }
+public enum HazardKind { case slam, spit, charge, flood, rush, leap, fire }
 
 public struct Obstacle {
     public var id: Int
@@ -205,6 +224,18 @@ public struct Obstacle {
     /// Side the squad committed to: -1 left, 1 right, 0 undecided.
     public var side: Float = 0
     public var hit = false
+    /// Speed toward the squad, for rollers.
+    public var speed: Float = 0
+    public var moving = false
+    /// Cycle offset for doors and vents.
+    public var phase: Float = 0
+    /// Doors: 0 open, 1 shut. Vents: 1 while burning.
+    public var shut: Float = 0
+    public var warning = false
+    public var seen = false
+    /// Whether a door or vent will be dangerous when the squad reaches it.
+    public var shutAtArrival = false
+    public var active: Bool { !hit && ((kind != .door && kind != .vent) || shut > 0.5 || warning) }
 }
 
 public struct AmpGate {
@@ -221,6 +252,20 @@ public struct AmpGate {
 public struct BurnZone {
     public var x: Float, z: Float, r: Float, dps: Float
     public var until: Int
+    public var spreadAt = 0
+}
+
+public struct Mine {
+    public var id: Int
+    public var x: Float, z: Float, dmg: Float
+    public var armed: Int
+    public var until: Int
+}
+
+public struct Decoy {
+    public var x: Float, z: Float
+    public var until: Int
+    public var hp: Float
 }
 
 public struct Twin {
@@ -264,17 +309,23 @@ public struct Boss {
     public var twins: [Twin] = []
     public var homeX: Float?
     public var rushFrom: Float = 0
+    public var enraged = false
+    public var champion = false
+    public var stagger: Float = 0
+    public var staggerUntil = 0
+    public var darkUntil = 0
+    public var litUntil = 0
 
     public var hasArm: Bool { armHP > 0 }
 }
 
-public enum LossCause: String, CaseIterable { case horde, barrel, gate, slam, crush, strike, sacrifice, spit, charge, spikes, flood, toll }
+public enum LossCause: String, CaseIterable, Codable, CodingKeyRepresentable { case horde, barrel, gate, slam, crush, strike, sacrifice, spit, charge, spikes, flood, toll, road, fire, leap }
 
-public enum Cue: String { case shield, shieldBreak, spit, acid, charge, chargeHit, scream, sabotage, split, heal, stomp, flood, hijack, spikes, ram, airstrike, revive, twinDown, twinUp, backfire, amp, elite, reinforce }
+public enum Cue: String { case shield, shieldBreak, spit, acid, charge, chargeHit, scream, sabotage, split, heal, stomp, flood, hijack, spikes, ram, airstrike, revive, twinDown, twinUp, backfire, amp, elite, reinforce, leap, burrow, mend, hatch, roll, flare, door, vent, mine, repair, blackout, avalanche, enrage, stagger, gamble, ambush, corrode, ricochet, decoy, shockwave, jackpot, mark }
 
 public enum DamageSource: Int, CaseIterable { case weapons, blasts, reactions, support, perks }
 
-public enum Reaction { case shatter, detonate }
+public enum Reaction { case shatter, detonate, corrode }
 public enum BuildKind { case attachment, perk, support }
 
 public enum SimEvent {
@@ -312,13 +363,14 @@ public enum SimEvent {
     case routeChosen(stage: Int)
     case cue(Cue, x: Float, z: Float)
     case prototype(weapon: Int)
+    case lesson(String)
     case won
     case lost
 }
 
 public enum Outcome { case running, won, lost }
 
-public struct Stats {
+public struct Stats: Codable {
     public var kills = 0
     public var barrels = 0
     public var barrelsMissed = 0
@@ -345,10 +397,12 @@ public struct Stats {
     public var worst: Moment?
     public var startCount = 0
     public var eliteKills = 0
+    /// Counters that feats read.
+    public var tally: [String: Int] = [:]
     public init() {}
 }
 
-public struct StageLog {
+public struct StageLog: Codable {
     public var stage: Int
     public var boss: Int?
     public var start: Int
@@ -359,7 +413,7 @@ public struct StageLog {
 }
 
 /// A burst of losses close together.
-public struct Moment {
+public struct Moment: Codable {
     public var stage: Int
     public var cause: LossCause
     public var lost: Int

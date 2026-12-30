@@ -18,6 +18,10 @@ public struct Content: Codable {
     public var director: DirectorDef?
     /// Set by `Content.forRun`: index of the commander leading this run.
     public var commander: Int?
+    public var feats: [FeatDef]?
+    public var modes: [ModeDef]?
+    /// Set by `Content.forRun`: ids of items this player has not unlocked yet.
+    public var locked: [String]?
 
     public var attachmentDefs: [AttachmentDef] { attachments ?? [] }
     public var perkDefs: [PerkDef] { perks ?? [] }
@@ -61,14 +65,14 @@ public struct Content: Codable {
         }
         for c in commanderDefs {
             if let u = c.startSupport { try check(u == "*" || supportIndex(u) != nil, "\(c.id): unknown support") }
-            if let p = c.startPerk { try check(p == "*" || perkIndex(p) != nil, "\(c.id): unknown perk") }
+            if let p = c.startPerk { try check(p == "*" || p == "!" || perkIndex(p) != nil, "\(c.id): unknown perk") }
         }
         var all = stages
         if let d = director {
             for f in d.specials { try check(enemyIndex(f) != nil, "director: unknown enemy \(f)") }
             for ch in d.chunks {
                 var s = stages[0]
-                s.id = ch.id; s.route = nil; s.variants = nil; s.events = ch.events; s.plan = nil
+                s.id = ch.id; s.route = nil; s.op = nil; s.variants = nil; s.events = ch.events; s.plan = nil
                 all.append(s)
             }
         }
@@ -84,7 +88,9 @@ public struct Content: Codable {
                 if let p = r.perk { try check(p == "*" || p == "!" || perkIndex(p) != nil, "\(s.id): unknown perk \(p)") }
                 if let u = r.support { try check(u == "*" || supportIndex(u) != nil, "\(s.id): unknown support \(u)") }
             }
-            for r in s.route?.spoils ?? [] { try checkReward(r) }
+            for r in (s.route?.spoils ?? []) + (s.route?.kit ?? []) { try checkReward(r) }
+            for r in s.op?.kit ?? [] { try checkReward(r) }
+            if let k = s.op?.commander { try check(commanderIndex(k) != nil, "\(s.id): unknown commander") }
             for layout in [s.events] + (s.variants ?? []) {
                 var last: Float = -1
                 for e in layout {
@@ -103,11 +109,16 @@ public struct Content: Codable {
                     case .horde:
                         try check(enemyIndex(e.enemy ?? "") != nil && (e.count ?? 0) > 0, "\(s.id): bad horde at \(e.at)")
                     case .boss: try check(bossIndex(e.boss ?? "") != nil, "\(s.id): unknown boss at \(e.at)")
+                    case .lesson: try check(e.text != nil, "\(s.id): lesson without text")
                     }
-            }
+                }
             }
         }
         if let r = run { try check(stageIndex(r.start) != nil, "run: unknown start \(r.start)") }
+        for m in modes ?? [] { try check(stageIndex(m.start) != nil, "\(m.id): unknown start") }
+        for f in feats ?? [] {
+            for u in f.unlocks ?? [] { try check(unlockName(u) != nil, "\(f.id): unknown unlock \(u)") }
+        }
         for b in bosses {
             try check(!b.phases.isEmpty, "\(b.id): no phases")
             for p in b.phases {
@@ -153,7 +164,7 @@ public struct Rules: Codable {
     public var maxSupports: Int?
 }
 
-public enum WeaponKind: String, Codable { case bullet, rocket, grenade, arc }
+public enum WeaponKind: String, Codable { case bullet, rocket, grenade, arc, flame, disc, seeker }
 
 public struct WeaponDef: Codable {
     public var id: String
@@ -197,12 +208,14 @@ public struct WeaponDef: Codable {
     public var proto: ProtoDef?
     public var look: LookDef?
     public var sound: String?
+    /// Share of each hit dealt again as burning.
+    public var ignite: Float?
 
     public var dps: Float { damage * fireRate }
-    public var lobbed: Bool { kind == .rocket || kind == .grenade }
+    public var lobbed: Bool { kind == .rocket || kind == .grenade || kind == .seeker }
 }
 
-public enum EnemyBehavior: String, Codable, CaseIterable { case shambler, sprinter, bloater, riot, saboteur, spitter, charger, screamer }
+public enum EnemyBehavior: String, Codable, CaseIterable { case shambler, sprinter, bloater, riot, saboteur, spitter, charger, screamer, leaper, burrower, mender, carrier }
 
 public struct EnemyDef: Codable {
     public var id: String
@@ -243,6 +256,8 @@ public struct GateDef: Codable {
     public var sacrifice: Float?
     /// Granted when the gate is taken. A gate with a reward and no cost is a free choice.
     public var reward: RewardDef?
+    /// The value stays hidden until the gate is taken.
+    public var mystery: Bool?
 }
 
 public struct RewardDef: Codable, Equatable {
@@ -261,9 +276,9 @@ public struct RewardDef: Codable, Equatable {
     public var isBuild: Bool { attachment != nil || perk != nil || support != nil }
 }
 
-public enum BarrelStyle: String, Codable { case drum, tires, bomb, cage, barricade }
+public enum BarrelStyle: String, Codable { case drum, tires, bomb, cage, barricade, flare, pod }
 
-public enum EventKind: String, Codable { case gates, barrel, horde, boss, strike, obstacle, amp }
+public enum EventKind: String, Codable { case gates, barrel, horde, boss, strike, obstacle, amp, lesson }
 
 public struct StageEvent: Codable {
     public var kind: EventKind
@@ -292,6 +307,12 @@ public struct StageEvent: Codable {
     public var mutation: Mutation?
     /// Number of elites in the horde.
     public var elites: Int?
+    /// Lesson text shown when the squad reaches this point.
+    public var text: String?
+    /// Barrels: speed at which they roll toward the squad. Obstacles: cycle phase or speed.
+    public var roll: Float?
+    /// Hordes: spring out close to the squad.
+    public var ambush: Bool?
 }
 
 public struct StageDef: Codable {
@@ -313,13 +334,14 @@ public struct StageDef: Codable {
     /// Which scenery of the region lines this stage.
     public var terrain: String?
     public var plan: PlanDef?
+    public var op: OperationDef?
 
     public var layoutCount: Int { 1 + (variants?.count ?? 0) }
 
     public var length: Float { events.last?.at ?? 1 }
 }
 
-public enum AttackKind: String, Codable { case slam, sweep, summon, dropGates, dropBarrel, flood, hijack, rush }
+public enum AttackKind: String, Codable { case slam, sweep, summon, dropGates, dropBarrel, flood, hijack, rush, barrage, roll, blackout, pods, furnace }
 
 public struct AttackDef: Codable {
     public var kind: AttackKind
@@ -375,9 +397,13 @@ public struct BossDef: Codable {
     public var pair: Float?
     public var look: LookDef?
     public var sound: String?
+    /// Attack added to every phase when the boss is a champion.
+    public var champion: AttackDef?
+    /// Final bosses get their own music.
+    public var finale: Bool?
 }
 
-public enum AttachmentKind: String, Codable { case incendiary, cryo, shock, ricochet, split, impact }
+public enum AttachmentKind: String, Codable { case incendiary, cryo, shock, ricochet, split, impact, corrosive, concussive }
 
 public struct AttachmentDef: Codable {
     public var id: String
@@ -411,6 +437,10 @@ public enum PerkKind: String, Codable, CaseIterable {
     case twinGate, amplifier, corpseBomb, ram, overcharge, slug, airstrike, phalanx, momentum, bounty
     case secondWind, martyr, spite, mirror, wildfire, echo, closeQuarters, hunter
     case glass, blackMarket, overdraft, volatile, tunnel, cursed, hotBarrel, bloodMoney
+    case minelayer, napalm, shrapnel, executioner, overkill, decoy, flanker, centerline, toll, jackpot
+    case insurance, conscript, pyromaniac, cryostasis, conductor, meltdown, domino, vulture, locksmith, quarry
+    case adrenaline, bodyguard, entourage, arsenal, gambit, snowball, underdog, spotlight
+    case roulette, famine, onetrick, moths, loan, shortfuse
 }
 
 public struct PerkDef: Codable {
@@ -465,6 +495,12 @@ public struct RouteDef: Codable {
     public var spoils: [RewardDef]?
     /// Multiplier on the points earned during this stage.
     public var scoreMult: Float?
+    /// Mode this stage belongs to. Nil is the standard run.
+    public var mode: String?
+    /// Handed to a squad that starts here.
+    public var kit: [RewardDef]?
+    /// A second row of spoils.
+    public var bonus: [RewardDef]?
 }
 
 public struct RunDef: Codable {
@@ -487,6 +523,10 @@ public struct RunDef: Codable {
     public var acts: [ActDef]?
     /// Weapon levels kept when switching to another weapon.
     public var keepLevels: Float?
+    public var mutators: [RunMod]?
+    /// Set by `Content.forRun`.
+    public var mode: String?
+    public var picked: [String]?
 }
 
 /// A change to the rules of one run. Every number is a multiplier unless noted.
@@ -527,4 +567,11 @@ public struct RunMod: Codable {
     public var armory: Bool?
     /// Hazards and wrecks on every road.
     public var wreckage: Bool?
+    public var id: String?
+    /// Rule family, used for its icon.
+    public var icon: String?
+    /// Named rules this modifier switches on.
+    public var rules: [Rule]?
+    /// Mutators: extra score, as a share.
+    public var score: Float?
 }
