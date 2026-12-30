@@ -8,7 +8,7 @@ extension SceneRenderer {
                              "exclamationmark.triangle.fill", "arrow.triangle.turn.up.right.diamond.fill", "flame.fill"]
 
     /// The hull is drawn a little ahead of its slot so rifles in the front row stay clear of it.
-    static let tankLead: Float = 0.35, tankScale: Float = 0.95, heroScale: Float = 1.1
+    static let tankLead: Float = 0.15, tankScale: Float = 0.95, heroScale: Float = 1.0
 
     var squadMoving: Bool {
         if sim.continuesRun { return true }
@@ -73,13 +73,15 @@ extension SceneRenderer {
         if d.slot == .front {
             turretGoal = -atan2(p.vx, p.vz); turretYaw = turretGoal
             recoil = 1
-            let m = W(x, 1.25 * SceneRenderer.tankScale, z - d.radius + SceneRenderer.tankLead) + dir * 2.3 * SceneRenderer.tankScale
+            let tip = supportMesh[def].tip * SceneRenderer.tankScale
+            let m = W(x, tip.y, z - d.radius + SceneRenderer.tankLead) + dir * -tip.z
             fx.flash(m, V3(4, 2, 0.5), 1.1)
             fx.glow(m, V3(2.5, 1.2, 0.3), 1.8, 0.15)
             fx.smoke(m, 3, c: V3(0.6, 0.58, 0.55), size: 0.6, life: 0.7, a: 0.4, spread: 1.5)
             fx.shake = min(1, fx.shake + 0.08)
         } else {
-            let m = W(x + 0.15, 1.35, z - d.radius) + dir * 1.2
+            let tip = supportMesh[def].tip * SceneRenderer.heroScale
+            let m = W(x + tip.x, tip.y, z - d.radius) + dir * -tip.z
             fx.flash(m, V3(0.6, 2.5, 3.5), 0.7)
             fx.glow(m, V3(0.4, 1.6, 2.5), 1.2, 0.12)
         }
@@ -130,12 +132,14 @@ extension SceneRenderer {
         let d = sim.content.supportDefs[p.support]
         let dir = normalize(V3(p.vx, 0, -p.vz))
         if d.heavy == true {
-            let pos = W(p.x, 1.25 - (p.z - p.startZ) / max(1, p.range) * 0.5, p.z)
-            f.add.append(Frame.axial(pos - dir * 1.8, dir * 1.8, 0.28, V3(4, 1.8, 0.4), 1))
+            let pos = W(p.x, 1.2 - (p.z - p.startZ) / max(1, p.range) * 0.5, p.z)
+            let len = min(1.8, (p.z - p.startZ) * 0.5 + 0.2)
+            f.add.append(Frame.axial(pos - dir * len, dir * len, 0.28, V3(4, 1.8, 0.4), 1))
             f.add.append(Frame.bill(pos, 0.7, V3(3, 1.5, 0.4), 1, .glow))
         } else {
             let pos = W(p.x, 1.3, p.z)
-            var s = Frame.axial(pos - dir * 2, dir * 2, 0.6, V3(0.5, 2.2, 3.5), 1, .bolt)
+            let len = min(2, (p.z - p.startZ) * 0.5 + 0.2)
+            var s = Frame.axial(pos - dir * len, dir * len, 0.6, V3(0.5, 2.2, 3.5), 1, .bolt)
             s.uv.x = floor(time * 30)
             f.add.append(s)
             f.add.append(Frame.bill(pos, 0.7, V3(0.5, 2, 3), 1, .glow))
@@ -152,10 +156,10 @@ extension SceneRenderer {
             let def = sim.content.supportDefs[si]
             var i: Instance
             if def.slot == .front {
-                i = Instance(W(b.x, 0.12, b.z), yaw: .pi - 0.5, s: 0.66 * s)
+                i = Instance(W(b.x + 0.1 * s, 0.12, b.z + 0.2 * s), yaw: .pi - 0.5, s: 0.58 * s)
                 i.anim = V4(0, 0, 7, sin(time * 1.5) * 0.4)
             } else {
-                i = Instance(W(b.x, 0.12, b.z), yaw: .pi, s: 1.05 * s)
+                i = Instance(W(b.x, 0.12, b.z + 0.3 * s), yaw: .pi, s: 1.0 * s)
                 i.anim = V4(time * 6, 0.6, 6, 0)
             }
             i.ext.x = 0.8

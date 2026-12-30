@@ -349,7 +349,7 @@ final class Game: NSObject, MTKViewDelegate {
         let sz = view.drawableSize
         scene.hideText = model.screen == .menu || model.screen == .results || model.screen == .paused || model.carry != nil
         scene.choiceK = model.choice == nil ? 0 : 1
-        scene.fx.bannerY = model.choice != nil ? 0.55 : (model.hint == nil ? -0.84 : -0.7)
+        scene.hintShown = model.hint != nil
         scene.render(aspect: Float(sz.width / max(1, sz.height)))
         renderer.draw(in: view)
     }

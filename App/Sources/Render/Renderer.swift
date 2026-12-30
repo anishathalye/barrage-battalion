@@ -45,6 +45,8 @@ final class Mesh {
     var pivots: [V4]
     var castsShadow = true
     var size = V3(1, 1, 1)
+    /// Centre of the vertices nearest the front (-Z) of the mesh, which is the muzzle on armed units.
+    var tip = V3()
     var batch: [Instance] = []
     var offset = 0
     init(vb: MTLBuffer, ib: MTLBuffer, count: Int, pivots: [V4]) { self.vb = vb; self.ib = ib; self.count = count; self.pivots = pivots }
@@ -192,10 +194,22 @@ final class Renderer {
                                raw.loadUnaligned(fromByteOffset: b + 8, as: Float.self))
                     lo = simd_min(lo, p); hi = simd_max(hi, p)
                 }
+                let v0 = o
                 let vb = device.makeBuffer(bytes: raw.baseAddress! + o, length: vc * 24)!; o += vc * 24
                 let ib = device.makeBuffer(bytes: raw.baseAddress! + o, length: ic * 4)!; o += ic * 4
                 let m = Mesh(vb: vb, ib: ib, count: ic, pivots: piv)
-                if vc > 0 { m.size = hi - lo }
+                if vc > 0 {
+                    m.size = hi - lo
+                    var sum = V3(), n: Float = 0
+                    for k in 0..<vc {
+                        let b = v0 + k * 24
+                        let z = raw.loadUnaligned(fromByteOffset: b + 8, as: Float.self)
+                        guard z < lo.z + 0.06 else { continue }
+                        sum += V3(raw.loadUnaligned(fromByteOffset: b, as: Float.self), raw.loadUnaligned(fromByteOffset: b + 4, as: Float.self), z)
+                        n += 1
+                    }
+                    m.tip = sum / max(1, n)
+                }
                 meshes[name] = m
                 meshList.append(m)
             }

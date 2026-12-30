@@ -176,6 +176,9 @@ extension Simulation {
         let a = armorCap(d)
         supports.append(Support(def: s, x: squadX, z: squadZ, ox: 0, oz: 0, cooldown: 0.3, fire: 0, armor: a, maxArmor: a,
                                 lastHit: -100, born: instant ? -1000 : tick))
+        let i = supports.count - 1
+        (supports[i].ox, supports[i].oz) = supportSpot(i)
+        supports[i].x = squadX + supports[i].ox; supports[i].z = squadZ + supports[i].oz
     }
 
     func armorCap(_ d: SupportDef) -> Float { (d.armor ?? 0) > 0 ? max(6, Float(max(count, stats.peak)) * (d.armor ?? 0)) : 0 }

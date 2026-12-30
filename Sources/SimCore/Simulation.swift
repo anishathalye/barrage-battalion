@@ -230,7 +230,8 @@ public final class Simulation {
         for i in supports.indices {
             let (tx, tz) = supportSpot(i)
             supports[i].ox += (tx - supports[i].ox) * 0.1
-            supports[i].oz += (tz - supports[i].oz) * 0.1
+            // Move out quickly when the squad grows, so new recruits never stand inside a support unit.
+            supports[i].oz += (tz - supports[i].oz) * (tz > supports[i].oz ? 0.25 : 0.1)
         }
         placeFormation()
     }

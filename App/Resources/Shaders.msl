@@ -93,6 +93,17 @@ void animate(int bone, float4 an, float4 ext, constant Pivots& pv, thread float3
         lean = raise * 0.18 - slam * 0.45 + roar * 0.2;
         sway = s * 0.05 * amp;
         twist = s * 0.08 * amp + raise * 0.25 - slam * 0.2;
+    } else if (mode == 8) { // mech boss: same inputs as mode 4, with a shorter swing that keeps the drill in view
+        float raise = an.w, slam = ext.z, roar = ext.w;
+        if (bone == 4) ax = s * 0.3 * amp;
+        if (bone == 5) ax = -s * 0.3 * amp;
+        if (bone == 3) { ax = -s * 0.12 * amp + raise * 1.1 - slam * 0.15 + roar * 0.5; az = -roar * 0.35 - raise * 0.15; }
+        if (bone == 2) { ax = s * 0.15 * amp + raise * 1.1 + slam * 0.4 + roar * 0.6; az = roar * 0.5 + 0.05 * sin(ph); }
+        if (bone == 1) { ax = raise * 0.1 + roar * 0.2 - slam * 0.1; ay = sin(ph * 0.7) * 0.15; }
+        bob = abs(c) * 0.15 * amp - slam * 0.3 + sin(ph * 2.0) * 0.03;
+        lean = raise * 0.1 - slam * 0.15 + roar * 0.1;
+        sway = s * 0.04 * amp;
+        twist = s * 0.06 * amp + raise * 0.15 - slam * 0.1;
     } else if (mode == 5) { // tumbling body
         float f = an.w;
         if (bone == 4) { ax = 0.5 * f + s * 0.3; az = -0.25 * f; }
@@ -383,9 +394,9 @@ fragment float4 roadFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]],
     float2 q2 = float2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) / 7.3;
     float3 t2 = detail.sample(tileSamp, q2, 0).rgb - 0.5;
     float stain = detail.sample(tileSamp, p / 23.0, 1).b - 0.5;
-    float grain = t1.b * 1.1 + t2.b * 1.3;
+    float grain = t1.b * 0.6 + t2.b * 0.7;
     float3 alb = float3(0.052, 0.053, 0.058) * (0.8 + 0.4 * big) * (0.94 + 0.12 * mid);
-    alb *= max(0.3, 1 + grain * 1.5 + stain * 1.6);
+    alb *= max(0.5, 1 + grain * 1.1 + stain * 1.1);
     // wheel wear in each lane
     float lane = fract((p.x + 5.5) / 2.75) - 0.5;
     float wear = band(abs(lane), 0.22, 0.09, 0.08);
@@ -397,10 +408,6 @@ fragment float4 roadFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]],
     float2 pe = abs(cf - float2(0.47, 0.4)) - float2(0.32, 0.2);
     float patchm = pr > 0.86 ? 1 - smoothstep(-0.01, 0.01, max(pe.x, pe.y) + t2.b * 0.15) : 0.0;
     alb *= 1 - patchm * 0.22;
-    // cracks
-    float cr = abs(vnoise(p * 0.9 + 3.0) - 0.5);
-    float crack = (1 - smoothstep(0.0, 0.012, cr)) * smoothstep(0.55, 0.7, vnoise(p * 0.21 + 9.0));
-    alb *= 1 - crack * 0.25 * fade;
     // expansion joints
     float joint = band(fract(p.y / 40.0) * 40.0, 20.0, 0.08, max(fwidth(p.y), 0.01));
     // markings
@@ -409,11 +416,11 @@ fragment float4 roadFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]],
     float mk = max(band(p.x, 2.75, 0.07, aa), band(p.x, -2.75, 0.07, aa)) * dash;
     float edge = band(abs(p.x), 5.15, 0.09, aa);
     float yel = band(abs(p.x), 0.14, 0.06, aa);
-    float worn = saturate(0.6 + 0.6 * vnoise(p * 3.0) + grain * 1.8 - crack);
+    float worn = saturate(0.6 + 0.6 * vnoise(p * 3.0) + grain * 1.5);
     alb = mix(alb, float3(0.4, 0.4, 0.39), saturate(mk + edge) * worn * 0.8);
     alb = mix(alb, float3(0.36, 0.25, 0.08), yel * worn * 0.6);
     alb = mix(alb, float3(0.02), joint);
-    float2 bump = (t1.xy + t2.xy * 0.7) * 1.3 * (0.4 + 0.6 * fade);
+    float2 bump = (t1.xy + t2.xy * 0.7) * 0.7 * (0.4 + 0.6 * fade);
     float3 n = normalize(float3(bump.x, 1, bump.y));
     float ao = 1 - 0.45 * smoothstep(4.6, 5.6, abs(p.x));
     float sh = shadowAt(in.wp, float3(0, 1, 0), u, sm);
