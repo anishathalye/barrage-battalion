@@ -182,7 +182,7 @@ extension Simulation {
         } else if rushing && b.mode == .recover {
             b.z += (b.rushFrom - b.z) * min(1, dt * 3)
         } else {
-            if gap > def.minDistance && b.mode != .windup && tick >= b.staggerUntil { b.z -= (ph.speed + (b.enraged ? 1.5 : 0)) * dt }
+            if gap > def.minDistance && b.mode != .windup && tick >= b.staggerUntil { b.z -= (ph.speed * (fierce ? 0.7 : 1) + (b.enraged ? 1.5 : 0)) * dt }
             if let hx = b.homeX { b.x += clamp(hx - b.x, -4 * dt, 4 * dt) }
             else if b.mode != .windup && b.twins.isEmpty { b.x += clamp(squadX * 0.5 - b.x, -1.2 * dt, 1.2 * dt) }
         }
@@ -192,7 +192,7 @@ extension Simulation {
         }
         if gap <= def.minDistance + 0.05 && !rushing {
             // An enraged boss grinds harder every second, so a fight that drags on is lost.
-            let fury: Float = b.enraged ? 1.5 + rage * rage * 0.02 : 1
+            let fury: Float = b.enraged ? 1.2 + rage * rage * 0.015 : (fierce ? 0.5 : 1)
             b.crush += max(2, 100 * b.squadScale * def.crushPerSecond) * fury * dt
             if b.crush >= 1 {
                 let n = Int(b.crush)
@@ -218,7 +218,7 @@ extension Simulation {
             case .idle, .recover:
                 var chosen: AttackDef?
                 var attacks = ph.attacks
-                if b.champion { attacks.append(def.champion ?? Simulation.championAttack) }
+                if b.champion { attacks.insert(def.champion ?? Simulation.championAttack, at: min(1, attacks.count)) }
                 for _ in 0..<attacks.count {
                     let a = attacks[b.attackIndex % attacks.count]
                     b.attackIndex += 1
@@ -226,7 +226,8 @@ extension Simulation {
                     chosen = a
                     break
                 }
-                if let a = chosen {
+                if var a = chosen {
+                    press(&a, champion: b.champion)
                     b.current = a
                     b.mode = .windup
                     b.modeStart = tick
@@ -253,6 +254,22 @@ extension Simulation {
             }
         }
         boss = b
+    }
+
+    /// Later bosses attack faster and hit harder.
+    func press(_ a: inout AttackDef, champion: Bool) {
+        guard fierce else { return }
+        let f = (stage.plan?.fury ?? stage.op?.fury ?? 0) + (champion ? 0.25 : 0)
+        guard f > 0 else { return }
+        switch a.kind {
+        case .slam, .sweep, .flood, .rush, .barrage, .furnace, .roll:
+            if a.kind != .roll { a.windup = max(min(a.windup, 1.05), a.windup * (1 - 0.18 * f)) }
+            a.recover *= max(0.5, 1 - 0.35 * f)
+            a.loss = a.loss.map { min(1, $0 * (1 + 0.2 * f)) }
+            if a.kind == .barrage { a.duration = max(1.05, (a.duration ?? 1.2) * (1 - 0.1 * f)) }
+        case .dropGates, .dropBarrel, .summon, .pods, .blackout, .hijack:
+            a.recover *= max(0.6, 1 - 0.3 * f)
+        }
     }
 
     static let championAttack = AttackDef(kind: .barrage, windup: 1.4, recover: 2.2, loss: 0.45, count: 2, duration: 1.2)

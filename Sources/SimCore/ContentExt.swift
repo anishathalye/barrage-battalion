@@ -132,6 +132,8 @@ public struct PlanDef: Codable {
     public var ambush: Int?
     /// Depth used for picking chunks, when it differs from the route depth.
     public var tier: Int?
+    /// How hard the boss presses, from 0. Raises the pace and weight of its attacks.
+    public var fury: Float?
 }
 
 public struct DirectorDef: Codable {

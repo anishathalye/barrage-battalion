@@ -1108,8 +1108,8 @@ public final class Simulation {
             var p = Projectile(x: s.x, z: z0, vx: vx, vz: w.speed,
                                startZ: z0, range: range, damage: dmg, weapon: weapon, alive: true, bounces: mods.bounces)
             p.pierce = pierce
-            if w.kind == .disc && !focused && !bossFight {
-                // Discs leave at an angle and carom off the rails.
+            if w.kind == .disc && !focused && !bossFight && (!clearing || rng.unit() < 0.4) {
+                // Some discs leave at an angle and carom off the rails.
                 splitSide = -splitSide
                 p.vx = vx + splitSide * (w.fan ?? 0.25) * w.speed
             }
@@ -1199,10 +1199,11 @@ public final class Simulation {
             }
             if !rocket {
                 let mid = (z0 + p.z) / 2
-                grid.forEach(x: p.x, z: mid, radius: max(1.2, (p.z - z0) / 2 + 0.8)) { j in
+                let girth: Float = sup != nil ? 0.12 : w.kind == .disc ? 0.7 : w.kind == .flame ? 0.55 : 0.12
+                grid.forEach(x: p.x, z: mid, radius: max(1.2 + girth, (p.z - z0) / 2 + 0.8 + girth)) { j in
                     let e = enemies[j]
                     guard e.alive, !e.hidden, e.id != p.skip else { return }
-                    let r = content.enemies[e.def].radius + 0.12
+                    let r = content.enemies[e.def].radius + girth
                     if abs(e.x - p.x) <= r && e.z - r <= p.z && e.z + r >= z0 && e.z < hitZ {
                         hitZ = e.z; kind = 3; idx = j
                     }

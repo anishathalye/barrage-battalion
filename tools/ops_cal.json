@@ -1,0 +1,70 @@
+{
+ "op-harbor4": {
+  "diff": 1.5,
+  "boss": 1.4
+ },
+ "op-desert1": {
+  "diff": 1.0,
+  "boss": 1.3
+ },
+ "op-desert2": {
+  "diff": 1.1,
+  "boss": 0.85
+ },
+ "op-desert3": {
+  "diff": 1.0,
+  "boss": 0.9
+ },
+ "op-desert4": {
+  "diff": 0.9,
+  "boss": 1.2
+ },
+ "op-frost1": {
+  "diff": 1.5,
+  "boss": 1.1
+ },
+ "op-frost2": {
+  "diff": 1.6,
+  "boss": 1.3
+ },
+ "op-frost3": {
+  "diff": 1.3,
+  "boss": 0.9
+ },
+ "op-frost4": {
+  "diff": 1.4,
+  "boss": 2.2
+ },
+ "op-city1": {
+  "diff": 1.0,
+  "boss": 0.7
+ },
+ "op-city2": {
+  "diff": 0.7,
+  "boss": 0.7
+ },
+ "op-city3": {
+  "diff": 1.4,
+  "boss": 0.95
+ },
+ "op-city4": {
+  "diff": 1.2,
+  "boss": 0.7
+ },
+ "op-dam1": {
+  "diff": 1.5,
+  "boss": 1.5
+ },
+ "op-dam2": {
+  "diff": 1.3,
+  "boss": 1.2
+ },
+ "op-dam3": {
+  "diff": 1.5,
+  "boss": 1.3
+ },
+ "op-dam4": {
+  "diff": 1.15,
+  "boss": 0.95
+ }
+}

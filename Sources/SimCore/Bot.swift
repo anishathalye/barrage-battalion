@@ -53,7 +53,7 @@ public final class Bot {
     var reaction: Float { by(0.12, 0.25, 0.42) }
     var aimError: Float { by(0.1, 0.3, 0.55) }
     /// Seconds between a telegraph appearing and the thumb moving.
-    var reflex: Float { by(0.28, 0.45, 0.65) }
+    var reflex: Float { by(0.25, 0.45, 0.65) }
     /// Fastest a thumb drags the squad, in metres per second.
     var thumbSpeed: Float { by(14, 10, 7.5) }
 
@@ -207,15 +207,16 @@ public final class Bot {
             // A hidden gate is judged by its odds.
             let n = Float(max(4, sim.count))
             if g.dark { return n * 0.05 }
-            let taste: Float = preference == .reckless ? 0.2 : (skill == .expert ? 0.04 : 0.08)
-            return n * max(0.01, taste + bias(g.id, 0.06))
+            var taste: Float = preference == .reckless ? 0.2 : (skill == .expert ? 0.08 : 0.1)
+            if sim.stage.op?.goal?.stat == "gambles" { taste = 0.25 }
+            return n * max(0.01, taste + bias(g.id, 0.1))
         }
         var g2 = g
         if g.hijackAt > 0 { g2.value = -max(3, abs(g.maxValue)) }
         if let r = g.reward {
             g2.sacrifice *= 1 - sim.perkPower(.bloodPact)
             var v = weaponValue(sim, r)
-            if g.sacrifice > 0 && preference == .reckless { v *= 1.8 }
+            if g.sacrifice > 0 && (preference == .reckless || sim.stage.op?.goal?.stat == "sacrifices") { v *= 1.8 }
             return v + Float(g2.apply(sim.count) - sim.count)
         }
         if sim.countermandReady && !g.isGood && !g.shootable {
@@ -245,7 +246,7 @@ public final class Bot {
         // Dodge telegraphs.
         let live = sim.hazards.filter { $0.live }
         var danger: [Hazard] = []
-        let miss = by(0.03, 0.1, 0.2)
+        let miss = by(0.01, 0.08, 0.2)
         for h in live where noticed(sim, h.id, start: h.start, miss: miss) || (h.done && h.linger > 0) { danger.append(h) }
         // With strikes queued on both sides, deal with the one that lands first.
         if let first = danger.filter({ !$0.done && $0.kind != .charge }).map({ $0.hitAt }).min() {
@@ -264,7 +265,7 @@ public final class Bot {
             case .door, .vent:
                 guard o.shutAtArrival, dist < Simulation.settle + by(6, 2, -3) else { continue }
             default:
-                guard dist < 11 else { continue }
+                guard dist < by(15, 13, 11) else { continue }
             }
             if noticed(sim, o.id, start: sim.tick, miss: miss) {
                 road.append((Hazard(id: o.id, x: o.x, halfWidth: o.halfWidth, start: 0, hitAt: 0, loss: o.loss, wasInside: false, done: false), eta))
@@ -405,7 +406,7 @@ public final class Bot {
                 if ignored[key] == nil { ignored[key] = rng.unit() < by(0.05, 0.3, 0.65) }
                 if weakKey != key { weakKey = key; weakAt = sim.tick + sim.ticks(reflex * rng.range(1, 2.2)) }
                 if sim.tick >= weakAt { seenWeak = b.weakX }
-                if ignored[key] == false { consider(b.x + seenWeak, n * 0.5) }
+                if ignored[key] == false { consider(b.x + seenWeak, n * 0.7) }
             }
             if b.hasArm && skill != .novice && b.hp > b.maxHP * 0.6 {
                 consider(b.x + (def.armOffset ?? 2), n * (skill == .expert ? 0.6 : 0.3))

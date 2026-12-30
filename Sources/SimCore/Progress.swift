@@ -102,7 +102,7 @@ extension Simulation {
         m["reactions"] = t.reactions; m["elites"] = t.eliteKills; m["absorbed"] = t.absorbed
         m["perksHeld"] = perks.count
         m["lost"] = t.losses.filter { $0.key != .sacrifice }.values.reduce(0, +)
-        m["roadLost"] = (t.losses[.road] ?? 0) + (t.losses[.fire] ?? 0) + (t.losses[.spikes] ?? 0)
+        m["roadLost"] = (t.tally["roadLost"] ?? 0) + (t.losses[.spikes] ?? 0)
         m["bossLost"] = t.lostToBoss
         m["missed"] = t.barrelsMissed
         m["seconds"] = Int(t.log.reduce(0) { $0 + $1.seconds })

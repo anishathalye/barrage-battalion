@@ -467,13 +467,14 @@ extension Simulation {
         let inside = soldiers.filter { abs($0.x - o.x) < o.halfWidth }.count
         let watched = o.kind == .door || o.kind == .vent ? o.side > 0 : o.seen
         if inside == 0 {
-            tally("evaded")
+            if !inBossFight { tally("evaded") }
             if watched { awardDodge(x: o.x) }
             return
         }
         mst.roadHit = true
         let per = Float(count) / Float(max(1, soldiers.count))
         var k = max(1, Int((Float(inside) * per * o.loss).rounded(.up)))
+        if !inBossFight { tally("roadLost", k) }
         if supports.contains(where: { content.supportDefs[$0.def].role == .ram }) { k = max(1, k / 2) }
         if inBossFight { mst.bossHitTaken = true }
         cue(.spikes, o.x, o.z)
@@ -504,12 +505,18 @@ extension Simulation {
 
     func behaveNew(_ e: inout Enemy, _ d: EnemyDef, dist: Float, holdZ: Float, vx: inout Float, vz: inout Float) {
         let reach = d.reach ?? 20
+        if e.mode == 2 && (d.behavior == .leaper || d.behavior == .burrower) {
+            e.timer -= dt
+            vx = 0; vz = speed * pace + 10
+            if e.timer <= 0 { e.mode = 3; e.stun = 0.8 }
+            return
+        }
         switch d.behavior {
         case .leaper:
             if e.mode == 0 && dist < reach && dist > 8 {
                 if roadClear(e, holdZ: holdZ) {
-                    e.mode = 1; e.timer = 1.25; e.fromZ = e.z
-                    e.laneX = markLane(e, half: 1.5, warn: 1.25, loss: d.power ?? 0.3)
+                    e.mode = 1; e.timer = 1.4; e.fromZ = e.z
+                    e.laneX = markLane(e, half: 1.5, warn: 1.4, loss: d.power ?? 0.3)
                     cue(.leap, e.x, e.z)
                 } else if dist < 10 { e.mode = 3 }
             }
@@ -522,9 +529,9 @@ extension Simulation {
                     e.lift = dsin(u * 3.14159) * 3.5
                     let left = max(dt, e.timer)
                     vx = (e.laneX - e.x) / left
-                    vz = (squadZ + halfDepth + 0.5 - e.z) / left
+                    vz = (squadZ + halfDepth + 1.5 - e.z) / left
                 }
-                if e.timer <= 0 { e.alive = false; e.hidden = false; emit(.enemyDied(def: e.def, x: e.x, z: e.z, phase: e.phase, force: 2)) }
+                if e.timer <= 0 { land(&e); vz = 0; vx = 0 }
             }
         case .burrower:
             if e.mode == 0 && dist < reach && dist > 10 {
@@ -538,11 +545,10 @@ extension Simulation {
                 e.timer -= dt; e.kz = 0; e.kx = 0
                 let left = max(dt, e.timer)
                 vx = (e.laneX - e.x) / left
-                vz = (squadZ + 1 - e.z) / left
+                vz = (squadZ + halfDepth + 1.5 - e.z) / left
                 if e.timer <= 0 {
-                    e.alive = false; e.hidden = false
+                    land(&e); vz = 0; vx = 0
                     cue(.burrow, e.x, e.z)
-                    emit(.enemyDied(def: e.def, x: e.x, z: e.z, phase: e.phase, force: 4))
                 }
             }
         case .mender:
@@ -568,6 +574,11 @@ extension Simulation {
             }
         default: break
         }
+    }
+
+    /// After a pounce the attacker bounds back up the road, winded and open to fire.
+    func land(_ e: inout Enemy) {
+        e.hidden = false; e.lift = 0; e.mode = 2; e.timer = 0.5
     }
 
     func release(_ e: Enemy, _ d: EnemyDef, n: Int) {
@@ -597,14 +608,14 @@ extension Simulation {
     func killed(_ e: Enemy, _ d: EnemyDef) {
         if d.behavior == .leaper { endCharge(e, dodged: false) }
         if d.special { tally("specials"); tally("kill_" + d.id) }
-        if d.behavior == .carrier { release(e, d, n: 5) }
+        if d.behavior == .carrier { release(e, d, n: 3) }
         if e.mutation == .volatile {
             cue(.elite, e.x, e.z)
             pendingBlasts.append((e.x, e.z, 3.5, e.maxHP * 0.4, true))
-            if e.z - squadZ < 8 && !hazards.contains(where: { $0.live }) {
-                addHazard(x: e.x, half: 1.8, hitAt: tick + ticks(1.1), loss: 0.25)
+            if e.z - squadZ < 8 && !inBossFight && !hazards.contains(where: { $0.live }) {
+                addHazard(x: e.x, half: 1.8, hitAt: tick + ticks(1.4), loss: 0.25)
                 hazards[hazards.count - 1].kind = .fire
-                hazards[hazards.count - 1].z = squadZ + (inBossFight ? 0 : speed * 1.1)
+                hazards[hazards.count - 1].z = squadZ + speed * 1.4
             }
         }
         if streak % 50 == 0 { tallyMax("streak", streak) }
@@ -656,7 +667,8 @@ extension Simulation {
     /// Status from the newer attachments and weapons, applied before a squad hit lands.
     func preHit(_ i: Int, _ dmg: Float, _ w: WeaponDef) {
         if let ig = w.ignite {
-            enemies[i].burnDPS = max(enemies[i].burn > 0 ? enemies[i].burnDPS : 0, dmg * ig / 2)
+            let cur = enemies[i].burn > 0 ? enemies[i].burnDPS : 0
+            enemies[i].burnDPS = min(enemies[i].maxHP * 0.5, cur + dmg * ig / 2)
             enemies[i].burn = max(enemies[i].burn, 2)
         }
         if mods.corrode > 0 {
@@ -712,8 +724,8 @@ extension Simulation {
             let e = enemies[k]
             defer { k += 5 }
             guard e.alive, !e.hidden, e.z > squadZ + 3, e.z - squadZ < range, abs(e.x - squadX) < 6.5 else { continue }
-            var s = -abs(e.x - x) * 0.5 - (e.z - squadZ) * 0.3
-            if e.mutation != nil || e.marked || content.enemies[e.def].special { s += 12 }
+            var s = -abs(e.x - x) * 0.3 - (e.z - squadZ) * 0.6
+            if e.mutation != nil || e.marked || content.enemies[e.def].special { s += 7 }
             if s > bs { bs = s; best = k }
         }
         return best
@@ -800,7 +812,7 @@ extension Simulation {
         if tick < b.staggerUntil { m *= 1.5 }
         if weak && !blind, let need = d?.stagger, tick >= b.staggerUntil {
             b.stagger += dmg / b.maxHP
-            if b.stagger >= need * (1 + Float(mst.staggers) * 0.5) && b.current?.kind != .rush {
+            if b.stagger >= need * (1 + Float(mst.staggers) * 0.6) && b.current?.kind != .rush {
                 b.stagger = 0
                 b.staggerUntil = tick + ticks(2.5)
                 mst.staggers += 1

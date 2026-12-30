@@ -18,7 +18,7 @@ def last(s, **k):
     return s
 
 
-def roller(s, x, dz=0, kind="roller", w=None, loss=0.35):
+def roller(s, x, dz=0, kind="roller", w=None, loss=0.4):
     """A rolling hazard that meets the squad about `dz` ahead."""
     sp = 7.0 if kind == "roller" else 8.0
     lead = 40 * sp / (sp + 8)
@@ -86,19 +86,19 @@ def build(mod, c):
     # ---- Weapons
     flamer = weapon("flamer", "Flamethrower", "flame", "flame.fill",
                     "Short-range fire washes through crowds and past shields, and sets everything burning.",
-                    env("FLD", 2.0), 8, 16, 32, pierce=6, spread=3.5, knockback=0.2, maxStreams=60, ignite=0.6,
-                    reachScale=1.0, crowdValue=1.5)
+                    env("FLD", 2.6), 8, 18, 36, pierce=8, spread=2.5, knockback=0.6, maxStreams=60, ignite=0.6,
+                    reachScale=1.0, crowdValue=1.1)
     disc = weapon("disc", "Disc Launcher", "disc", "circle.dashed",
                   "Saw discs carom off the rails and cut through whole crowds.",
-                  env("DSD", 8.0), 2.2, 26, 34, pierce=6, fan=0.3, spread=0.5, knockback=0.8, maxStreams=14, crowdValue=1.4)
+                  env("DSD", 7.8), 2.4, 26, 40, pierce=8, fan=0.3, spread=0.5, knockback=1.2, maxStreams=16, crowdValue=1.2)
     seeker = weapon("seeker", "Seeker Pod", "seeker", "location.north.line.fill",
                     "Homing micro-missiles hunt elites and specials anywhere on the road.",
-                    env("SKD", 7.0), 2.6, 28, 36, splash=1.6, spread=1.0, knockback=2, maxStreams=14, crowdValue=1.1)
+                    env("SKD", 7.5), 2.6, 26, 40, splash=2.1, spread=1.0, knockback=2.5, maxStreams=14, crowdValue=1.2)
     protos = [
         proto("dragon", "Dragon's Breath", "flame.circle", "A torrent of fire that leaves the whole road burning.",
-              flamer, "concussive", "pyromaniac", "dragon", 1.5, damage=round(flamer["damage"] * 1.25, 2), range=18, pierce=8),
+              flamer, "concussive", "pyromaniac", "dragon", 1.5, damage=round(flamer["damage"] * 1.25, 2), range=20, pierce=10),
         proto("buzzsaw", "Buzzsaw", "gearshape.2.fill", "Oversized blades burst through the crowd around each cut.",
-              disc, "ricochet", "overkill", "saw", 1.2, damage=round(disc["damage"] * 1.3, 2), pierce=12),
+              disc, "ricochet", "overkill", "saw", 1.2, damage=round(disc["damage"] * 1.5, 2), pierce=12),
         proto("swarm", "Hornet Swarm", "ant.fill", "Every missile releases two more that hunt fresh targets.",
               seeker, "corrosive", "quarry", "swarm", 0.5, damage=round(seeker["damage"] * 1.2, 2)),
     ]
@@ -106,6 +106,8 @@ def build(mod, c):
     old = [w for w in c["weapons"] if "proto" in w]
     c["weapons"] = base + [flamer, disc, seeker] + old + protos
     for w in c["weapons"]:
+        k = dict(grenade=env("GRD", 0.92), minigun=env("MGD", 1.1), rocket=env("RKD", 1.2), shotgun=env("SGD", 1.1), sniper=env("SND", 1.12), cryocannon=1.1, venom=1.15).get(w["id"])
+        if k: w["damage"] = round(w["damage"] * k, 2)
         B.WDPS[w["id"]] = w["damage"] * w["fireRate"]
 
     c["attachments"] += [
@@ -121,13 +123,13 @@ def build(mod, c):
                     cost=cost, bite=bite, mass=mass, scale=scale, power=power, reach=reach, look=look(i, rig), **k)
     foes = [
         foe("leaper", "Leaper", "Crouches, marks a lane, and pounces over the front ranks. Kill it early or step aside.",
-            60, 3.4, 0.42, 3, 2, 1.5, 1.1, 0.3, 20, 3),
+            60, 3.4, 0.42, 3, 2, 1.5, 1.1, 0.3, 14, 3),
         foe("burrower", "Burrower", "Tunnels under the road and erupts in a marked lane. Leave the mark.",
             90, 2.6, 0.55, 3, 2, 3, 1.1, 0.3, 24, 3),
         foe("mender", "Mender", "Hangs back and heals the crowd around it. Cut it down first.",
-            70, 2.6, 0.42, 3, 1, 1.5, 1.1, 0.5, 22, 2),
+            70, 2.6, 0.42, 3, 1, 1.5, 1.1, 0.25, 22, 2),
         foe("carrier", "Carrier", "Releases sprinters from the cage on its back, and more when it dies.",
-            150, 2.3, 0.65, 5, 4, 5, 1.2, 1.0, 26, 2),
+            150, 2.3, 0.65, 5, 4, 5, 1.2, 0.6, 26, 2),
     ]
     c["enemies"] += foes
     for e in c["enemies"]:
@@ -145,7 +147,7 @@ def build(mod, c):
         a = dict(kind="pods", windup=0.6, recover=1.0, count=n, duration=fuse, hp=450)
         if arm: a["needsArm"] = True
         return a
-    def furnace(w=1.5, r=2.2, loss=0.35, dur=3.0, arm=False):
+    def furnace(w=1.5, r=2.6, loss=0.35, dur=2.8, arm=False):
         a = dict(kind="furnace", windup=w, recover=r, width=4.2, loss=ls(loss), duration=dur)
         if arm: a["needsArm"] = True
         return a
@@ -153,19 +155,19 @@ def build(mod, c):
     def ph(below, speed, *a): return dict(below=below, speed=speed, attacks=list(a))
 
     plow = B.boss("plowman", "The Plowman", [
-        ph(1.0, 0.4, roll(1), slam(1.5, 0.8, 0.45), dropg(5, 10, 0.8), roll(2)),
+        ph(1.0, 0.4, roll(2), slam(1.5, 0.8, 0.45), sweep(1.5, 0.8, 0.45), dropg(5, 10, 0.8), roll(2)),
         ph(0.55, 0.5, roll(2, 0.45), rush(1.5), summon(60, r=0.7), slam(1.3, 0.8, 0.5, 2, 3.0), dropb(troops=8)),
         ph(0.25, 0.55, rush(1.4, 1.0, 0.5), roll(2, 0.45), sweep(1.4, 0.8, 0.5), dropg(6, 12, 0.8)),
-    ], secs=env("PLW", 20), expose=17, crush=0.11, escort=50, bite=0.12, ss=1.0, arm="PLOW", height=7.5)
+    ], secs=env("PLW", 24), expose=17, crush=0.11, escort=50, bite=0.12, ss=1.0, arm="PLOW", height=7.5)
     plow.update(desc="Shoves avalanches down the lanes and rams the squad. Break its plow to stop the slams.",
                 sound="plowman", look=look("plowman", 4), champion=barrage(2))
     warden = B.boss("warden", "The Warden", [
         ph(1.0, 0.4, furnace(arm=True), slam(1.5, 0.8, 0.45), dropg(5, 10, 0.8), barrage(2)),
         ph(0.6, 0.45, furnace(1.4, arm=True), barrage(3), summon(60, r=0.7), dropb(damage=0.15), sweep(1.5, 0.8, 0.5)),
-        ph(0.25, 0.55, barrage(3, 1.4, 1.2, 0.45), furnace(1.4, 2.0, 0.4), slam(1.3, 0.8, 0.5, 2, 3.0), dropg(6, 12, 0.8)),
-    ], secs=env("WRD", 21), expose=18, crush=0.11, escort=50, bite=0.12, ss=1.1, arm="BURNER", height=7.8)
+        ph(0.25, 0.55, barrage(3, 1.4, 1.2, 0.45), furnace(1.4, 2.4, 0.4), slam(1.3, 0.8, 0.5, 2, 3.0), dropg(6, 12, 0.8)),
+    ], secs=env("WRD", 26), expose=18, crush=0.11, escort=50, bite=0.12, ss=1.1, arm="BURNER", height=7.8)
     warden.update(desc="Sets lanes ablaze and walks barrages across the road. Break its burner arm to starve the fire.",
-                  sound="warden", look=look("warden", 4), champion=furnace(1.5, 2.2))
+                  sound="warden", look=look("warden", 4), champion=furnace(1.5, 2.6))
     brood = B.boss("broodmother", "The Broodmother", [
         ph(1.0, 0.35, pods(2), sweep(1.6, 0.8, 0.45), dropg(5, 10, 0.8), pods(2)),
         ph(0.55, 0.45, pods(3, 6.5), sweep(1.5, 0.8, 0.5), summon(40, "sprinter", r=0.8), dropb(troops=8), barrage(2)),
@@ -174,17 +176,23 @@ def build(mod, c):
     brood.update(desc="Lays egg pods that hatch unless you shoot them. Break its egg-laying limb.",
                  sound="broodmother", look=look("broodmother", 4), champion=pods(2, 6, False))
     zero = B.boss("patientzero", "Patient Zero", [
-        ph(1.0, 0.35, blackout(), slam(1.5, 0.8, 0.45), barrage(2), dropg(6, 12, 0.8), sweep(1.5, 0.8, 0.45)),
+        ph(1.0, 0.4, blackout(), slam(1.4, 0.8, 0.45, 2, 3.0), dropg(6, 12, 0.8), barrage(3), sweep(1.4, 0.8, 0.5), rush(1.5)),
         ph(0.66, 0.45, blackout(9), pods(2, 6, False), barrage(3), rush(1.5), dropb(troops=10), slam(1.3, 0.8, 0.5, 2, 3.0)),
         ph(0.33, 0.5, blackout(10), furnace(), barrage(3, 1.4, 1.2, 0.45), summon(80, r=0.7), dropg(8, 14, 0.8), rush(1.4, 0.9, 0.5)),
-    ], secs=env("PZ", 26), expose=22, crush=0.12, escort=55, bite=0.15, ss=1.2, arm="SHACKLE", height=8.0)
+    ], secs=env("PZ", 34), expose=22, crush=0.12, escort=60, bite=0.15, ss=1.2, arm="SHACKLE", height=8.0)
     zero.update(desc="Blacks out the road and hides its core. Light a flare to expose it.",
                 sound="patientzero", look=look("patientzero", 4), finale=True, champion=pods(3, 6.5, False))
     champ = dict(foreman=barrage(2), wrecker=barrage(3), dredger=roll(2), hijacker=barrage(3), bruiser=barrage(2))
     for b in c["bosses"]:
         b["champion"] = champ[b["id"]]
-        if b["id"] == "dredger": b["hp"] = round(b["hp"] * env("DRG", 0.8))
-        if b["id"] == "bruiser": b["hp"] = round(b["hp"] * env("BRU", 1.4))
+        if b["id"] == "dredger": b["hp"] = round(b["hp"] * env("DRG", 0.72))
+        if b["id"] == "bruiser":
+            b["hp"] = round(b["hp"] * env("BRU", 1.2))
+            for p_ in b["phases"]:
+                for a in p_["attacks"]:
+                    if a["kind"] == "rush": a.update(width=4.0)
+                p_["attacks"].insert(2, barrage(2, 1.5, 1.3, 0.4))
+        if b["id"] == "wrecker": b["hp"] = round(b["hp"] * env("WRK", 1.15))
     c["bosses"] += [plow, warden, brood, zero]
 
     # ---- Perks
@@ -394,7 +402,7 @@ def build(mod, c):
     chunk("m-pods", "M", mf3)
 
     c["director"].update(specials=c["director"]["specials"] + [f["id"] for f in foes], rosterSize=4, arsenalSize=4,
-                         perkPool=int(env("POOL", 30)), enrage=env("ENR", 1.7), stagger=env("STG", 0.12), hide=env("HIDE", 0.8))
+                         perkPool=int(env("POOL", 30)), enrage=env("ENR", 1.6), stagger=env("STG", 0.04), hide=env("HIDE", 0.7))
 
     # ---- Regions
     c["regions"] = [
@@ -409,20 +417,21 @@ def build(mod, c):
     names = {r["id"]: r["name"] for r in c["regions"]}
 
     # ---- Route map
-    GD, GT, GB = env("GD", 1.0), env("GT", 1.0), env("GB", 1.0)
-    CURVE = [(12, 40, 10, 1.05, 1.0, 0.75, 2.2, 0),
-             (58, 88, 25, 0.95, 0.95, 0.9, 1.9, 0.25),
-             (100, 140, 52, 1.15, 1.2, 1.0, 2.4, 0.3),
-             (160, 205, 90, 1.4, 1.5, 1.1, 2.7, 0.35),
-             (240, 290, 145, 1.6, 1.8, 1.15, 2.9, 0.4),
-             (350, 410, 230, 1.85, 2.1, 1.2, 3.1, 0.45)]
-    BITE = [1.0, 1.3, 2.0, 2.8, 3.4, 4.2]
-    HOLD = [1.3, 1.35, 1.35, 1.45, 1.6, 1.75]
+    GD, GT, GB = env("GD", 1.05), env("GT", 1.05), env("GB", 1.15)
+    CURVE = [(12, 40, 10, 1.05, 1.0, 0.75, 2.0, 0),
+             (55, 85, 25, 0.9, 0.9, 0.9, 1.5, 0.25),
+             (100, 145, 52, 1.15, 1.2, 1.0, 2.0, 0.3),
+             (165, 225, 100, 1.35, 1.45, 1.1, 2.1, 0.35),
+             (250, 325, 175, 1.55, 1.7, 1.15, 2.15, 0.4),
+             (360, 450, 280, 1.75, 1.95, 1.2, 2.0, 0.45)]
+    BITE = [1.0, 1.2, 1.5, 1.9, 2.2, 2.5]
+    HOLD = [1.4, 1.45, 1.5, 1.6, 1.75, 1.9]
+    FURY = [0.0, 0.05, 0.2, 0.35, 0.5, 0.6]
     ACTS = [("Harbor Span", 0), ("The Crossing", 2), ("Ground Zero", 4)]
     BOSS = {("harbor", 1): ["foreman", "dredger"], ("desert", 2): ["hijacker", "broodmother", "foreman"],
             ("desert", 3): ["hijacker", "wrecker", "broodmother"], ("frost", 2): ["plowman", "hijacker"],
             ("frost", 3): ["plowman", "wrecker", "bruiser"], ("city", 4): ["broodmother", "hijacker", "bruiser"],
-            ("dam", 4): ["warden", "dredger", "wrecker"], ("city", 5): ["patientzero", "patientzero", "bruiser"], ("dam", 5): ["patientzero"]}
+            ("dam", 4): ["warden", "dredger", "wrecker"], ("city", 5): ["patientzero"], ("dam", 5): ["patientzero"]}
     FOES = dict(frost=["leaper"], city=["mender", "carrier"], dam=["carrier"], desert=["burrower"])
     TERRAIN = dict(dunes="open", canyon="canyon", truckstop="stop", boneyard="junk", mesa="canyon", mirage="open", refinery="stop")
     SP, SA, SM = [P(), P(), P()], [A(), A(), A()], [A(), P(), D(0.25)]
@@ -433,10 +442,11 @@ def build(mod, c):
         a, b, pw, df, th, cr, bh, el = CURVE[depth]
         p = dict(slots=slots, start=a, end=int(b * (0.95 if hard else 1.0) * k.pop("grow", 1.0)), power=pw * env(f"PW{depth}", 1.0),
                  diff=round(df * GD * env(f"GD{depth}", 1.0) * (env("ED", 1.15) if hard else 1.0), 3),
-                 threat=round(th * GT * (env("ET", 1.3) if hard else 1.0), 3), bossHold=round(HOLD[depth] * env("HOLD", 1.0), 2),
+                 threat=round(th * GT * (env("ET", 1.25) if hard else 1.0), 3), bossHold=round(HOLD[depth] * env("HOLD", 1.0), 2),
                  bossBite=round(BITE[depth] * env("BB", 1.0) * (1.2 if hard else 1.0), 2), crowd=cr * (1.1 if hard else 1.0),
                  bosses=k.pop("bosses", BOSS.get((region, depth), ["foreman"])),
-                 bossHP=round(bh * GB * env(f"GB{depth}", 1.0) * (env("EB", 1.15) if hard else 1.0), 3),
+                 bossHP=round(bh * GB * env(f"GB{depth}", 1.0) * (env("EB", 1.08) if hard else 1.0), 3),
+                 fury=round(FURY[depth] * env("FURY", 1.0) + (env("EF", 0.15) if hard else 0), 2),
                  escort=150 + depth * 20, elites=el * (1.6 if hard else 1.0), tags=["hard" if hard else "safe"])
         if hard:
             p["champion"] = env("CH", 1.0 if depth >= 2 else 0.6)
@@ -451,6 +461,10 @@ def build(mod, c):
         sl = slots.split()
         mid = {"desert": "G O F X L F G", "harbor": "G L F X G F"}.get(region, "G R F X L R F") if depth else "G f L F"
         late = ("F G H F X G F" if depth else "F G f").split()
+        if depth >= 3:
+            # Fewer, richer gates keep late rewards meaningful.
+            mid = mid[:-1] + "X" if mid.endswith("G") else mid.replace("G ", "")
+            late[5] = "X" if hard else "f"
         if region == "desert": late[2] = "O"
         if region in ("frost", "city", "dam"): late[2] = "R"
         half = len(sl) // 2
@@ -562,7 +576,7 @@ def build(mod, c):
         p = dict(slots="A P" if d == 0 else ("G W" if d % 3 == 1 else "G C" if d % 2 else "G S"), start=n, end=int(n * 1.15),
                  power=round(60 * (1.22 ** d), 1), diff=1.0, threat=1.0, crowd=1.0, bosses=[bid],
                  bossHP=round(env("RHP", 2.0) * RK * (1 + 0.03 * d), 3), escort=80, elites=0, tags=[], bossHold=1.6,
-                 bossBite=round(1.6 + 0.3 * d, 2), champion=1.0, tier=3)
+                 bossBite=round(1.6 + 0.3 * d, 2), champion=1.0, tier=3, fury=round(0.1 + 0.08 * d, 2))
         rt_ = dict(depth=d, threat=3 if d >= 4 else 2, mode="rush", threatText="Champion", rewardText="Two picks")
         if d < len(RUSH) - 1:
             rt_["next"] = [f"rush-{d + 1}"]

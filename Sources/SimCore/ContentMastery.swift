@@ -47,6 +47,8 @@ public struct OperationDef: Codable {
     public var gentle: Bool?
     /// Multiplier on how long the boss holds out before it enrages.
     public var hold: Float?
+    /// How hard the boss presses, from 0.
+    public var fury: Float?
 }
 
 public struct GoalDef: Codable {

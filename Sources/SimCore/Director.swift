@@ -156,7 +156,7 @@ extension Content {
         var authored: Float = 0
         for (_, c) in chunks where c.ref > 0 { authored += logf(1 + (c.growth ?? 0)) }
         let opening = chunks.first { $0.0 == "I" }?.1.growth ?? plan.start
-        let grow = clamp(logf(max(1.05, plan.end / max(1, opening))) / max(0.1, authored), 0.2, 1.6)
+        let grow = clamp(logf(max(1.05, plan.end / max(1, opening))) / max(0.1, authored), 0.1, 1.6)
 
         var out: [StageEvent] = []
         var z: Float = 0, n = plan.start, power = plan.power
