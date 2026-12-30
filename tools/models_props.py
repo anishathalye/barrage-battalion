@@ -1,8 +1,7 @@
 """Gameplay props: cages, reward tokens, route-fork structures and effects."""
 import math, random
 import numpy as np
-from meshkit import (Model, M, hexc, shade, mix, lerp, add, bez, sag, unit, spline, fbm, sstep, vnoise,
-                     octo, sect, NONE, CONCRETE, METAL, RUST, FABRIC, WOOD, SKIN, LEATHER, CAMO)
+from meshkit import Model, M, hexc, octo, CONCRETE, METAL
 
 
 def star(r, ri=None, n=5, rot=90):
