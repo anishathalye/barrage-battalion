@@ -7,4 +7,7 @@ xcuserdata/
 *.xcuserstate
 Config/Local.xcconfig
 __pycache__/
-/BarrageBattalion.xcodeproj/
+# Written only when Xcode converts the committed project.pbxproj.
+/BarrageBattalion.xcodeproj/project.xcproj
+/BarrageBattalion.xcodeproj/xcshareddata/
+/BarrageBattalion.xcodeproj/project.xcworkspace/xcshareddata/

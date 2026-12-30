@@ -61,13 +61,25 @@ Apps signed with a free account expire after seven days. Run `scripts/install.sh
 
 ### Installing from Xcode
 
+Open `BarrageBattalion.xcodeproj`, pick your iPhone as the destination, and press Run. `git pull` updates the project along with the rest of the code.
+
+To set up signing without editing the project, open it once this way:
+
 ```sh
 scripts/install.sh --xcode
 ```
 
-This creates `BarrageBattalion.xcodeproj` and opens it. Select the **BarrageBattalion** target, and under **Signing & Capabilities** choose your team and enter a unique bundle identifier. Then pick your iPhone as the destination and press Run.
+This saves your team and a unique bundle identifier in `Config/Local.xcconfig`, which the project reads automatically.
 
-Git ignores that project, so signing changes made in Xcode stay out of tracked files and `git pull` keeps working. Run the same command after pulling to pick up project changes. Each run moves the team and bundle identifier you chose into `Config/Local.xcconfig` and resets the rest of the project from the template in `Config/XcodeProject`.
+You can also choose a team and bundle identifier in Xcode under **Signing & Capabilities**. Xcode writes those into the project file. Before your next `git pull`, run `scripts/install.sh --xcode`. It moves both settings into `Config/Local.xcconfig` and restores the committed project, including when Xcode has converted `project.pbxproj` to `project.xcproj`.
+
+If `git pull` refuses to run because of local changes in `BarrageBattalion.xcodeproj`, run this and then pull again:
+
+```sh
+git stash && git pull
+```
+
+Afterward, `scripts/install.sh --xcode` sets up signing again. If a converted `project.xcproj` is left beside the restored `project.pbxproj`, the same command removes it.
 
 ## Run in the Simulator
 
@@ -117,7 +129,7 @@ blender -b --python tools/build_models.py   # App/Resources/models.bin
 python3 tools/build_audio.py                # App/Resources/audio.bin (needs numpy and ffmpeg)
 python3 tools/build_textures.py             # App/Resources/textures.bin (needs numpy, ffmpeg, and curl)
 swift tools/build_icon.swift                # app icon
-scripts/generate-project.sh                 # Xcode project template, after adding source files (needs xcodegen)
+scripts/generate-project.sh                 # Xcode project, after adding source files (needs xcodegen)
 ```
 
 ### Debug launch options

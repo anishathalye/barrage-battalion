@@ -13,20 +13,22 @@ Builds the game, installs it on your iPhone and launches it.
   --device ID      UDID of the iPhone to use (default: the first connected iPhone)
   --bundle-id ID   Bundle identifier (default: derived from the team ID)
   --simulator      Install in the iOS Simulator instead (no Apple Account needed)
-  --xcode          Prepare the project and open it in Xcode instead of building
+  --xcode          Set up signing and open the project in Xcode instead of building
+  --reset-project  Discard local edits to BarrageBattalion.xcodeproj (signing is kept)
   -h, --help       Show this help
 
 The script uses the Xcode chosen by xcode-select, or finds an installed one.
 Set DEVELOPER_DIR to choose a specific Xcode.
 
-Signing settings are saved in Config/Local.xcconfig. That file and the
-BarrageBattalion.xcodeproj this script creates are both ignored by git.
+Signing settings are saved in Config/Local.xcconfig, which git ignores.
+If Xcode wrote signing settings into BarrageBattalion.xcodeproj, the script
+moves them to that file and restores the committed project.
 EOF
 }
 
 die() { echo "error: $*" >&2; exit 1; }
 
-TEAM="${TEAM:-}"; DEVICE="${DEVICE:-}"; BUNDLE_ID="${BUNDLE_ID:-}"; SIM=0; OPEN=0
+TEAM="${TEAM:-}"; DEVICE="${DEVICE:-}"; BUNDLE_ID="${BUNDLE_ID:-}"; SIM=0; OPEN=0; RESET=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --team) TEAM="${2:?--team needs a value}"; shift 2 ;;
@@ -34,6 +36,7 @@ while [ $# -gt 0 ]; do
         --bundle-id) BUNDLE_ID="${2:?--bundle-id needs a value}"; shift 2 ;;
         --simulator) SIM=1; shift ;;
         --xcode) OPEN=1; shift ;;
+        --reset-project) RESET=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) usage >&2; exit 2 ;;
     esac
@@ -100,23 +103,26 @@ select_xcode
 
 APP=BarrageBattalion
 PROJECT="$APP.xcodeproj"
-TEMPLATE=Config/XcodeProject
 LOCAL=Config/Local.xcconfig
 mkdir -p build
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# --- Signing settings and the local Xcode project ---------------------------
+# --- Signing settings and the Xcode project ---------------------------------
 saved() { # key
     [ -f "$LOCAL" ] || return 0
     sed -n "s|^[[:space:]]*$1[[:space:]]*=[[:space:]]*||p" "$LOCAL" | sed 's|[[:space:]]*//.*||; s|[[:space:]]*$||' | tail -1
 }
 
-# A signing value that Xcode wrote into the local project.
+# A signing value that Xcode wrote into the project, in either format:
+#   project.pbxproj   DEVELOPMENT_TEAM = ABCDE12345;
+#   project.xcproj    "DEVELOPMENT_TEAM[config=Debug]": "ABCDE12345",
 chosen() { # key
-    [ -f "$PROJECT/project.pbxproj" ] || return 0
-    sed -n -E "s/^[[:space:]]*\"?$1(\[[^]]*\])*\"?[[:space:]]*=[[:space:]]*\"?([A-Za-z0-9._-]+)\"?;.*/\2/p" \
-        "$PROJECT/project.pbxproj" | tail -1
+    for f in "$PROJECT/project.pbxproj" "$PROJECT/project.xcproj"; do
+        [ -f "$f" ] || continue
+        tr ',;{}' '\n\n\n\n' < "$f" \
+            | sed -n -E "s/^[[:space:]]*\"?$1(\[[^]]*\])*\"?[[:space:]]*[=:][[:space:]]*\"?([A-Za-z0-9._-]+)\"?[[:space:]]*$/\2/p"
+    done | tail -1
 }
 
 derived_id() { echo "dev.barragebattalion.t$(echo "$1" | tr 'A-Z' 'a-z')"; }
@@ -134,11 +140,12 @@ save_signing() { # team bundle-id
     cmp -s "$TMP/local" "$LOCAL" || cat "$TMP/local" > "$LOCAL"
 }
 
-# Move settings chosen in Xcode into Local.xcconfig, then refresh the local project.
+# Move settings chosen in Xcode into Local.xcconfig, then restore the committed project.
 SAVED_TEAM="$(saved DEVELOPMENT_TEAM)"
 SAVED_ID="$(saved PRODUCT_BUNDLE_IDENTIFIER)"
 CHOSEN_TEAM="$(chosen DEVELOPMENT_TEAM)"
 [ -n "$CHOSEN_TEAM" ] || CHOSEN_TEAM="$(chosen DevelopmentTeam)"
+[ -n "$CHOSEN_TEAM" ] || CHOSEN_TEAM="$(chosen '[a-z-]*team-id')"
 CHOSEN_ID="$(chosen PRODUCT_BUNDLE_IDENTIFIER)"
 
 resolve_signing() { # Fills in TEAM and BUNDLE_ID from what is already known.
@@ -153,10 +160,17 @@ resolve_signing() { # Fills in TEAM and BUNDLE_ID from what is already known.
 resolve_signing
 if [ -n "$CHOSEN_TEAM$CHOSEN_ID" ]; then save_signing "$TEAM" "$BUNDLE_ID"; fi
 
-mkdir -p "$PROJECT/project.xcworkspace"
-cmp -s "$TEMPLATE/project.pbxproj" "$PROJECT/project.pbxproj" || cat "$TEMPLATE/project.pbxproj" > "$PROJECT/project.pbxproj"
-cmp -s "$TEMPLATE/contents.xcworkspacedata" "$PROJECT/project.xcworkspace/contents.xcworkspacedata" \
-    || cat "$TEMPLATE/contents.xcworkspacedata" > "$PROJECT/project.xcworkspace/contents.xcworkspacedata"
+# Xcode cannot open a project that holds both formats, and edits to the committed
+# file block later pulls. Other edits are left alone unless --reset-project is given.
+if git ls-files --error-unmatch "$PROJECT/project.pbxproj" >/dev/null 2>&1; then
+    if [ -n "$CHOSEN_TEAM$CHOSEN_ID" ] || [ -e "$PROJECT/project.xcproj" ] \
+        || [ ! -f "$PROJECT/project.pbxproj" ] || [ "$RESET" = 1 ]; then
+        rm -f "$PROJECT/project.xcproj"
+        git checkout HEAD -- "$PROJECT" || die "could not restore $PROJECT"
+    fi
+elif [ ! -f "$PROJECT/project.pbxproj" ] && [ ! -f "$PROJECT/project.xcproj" ]; then
+    die "$PROJECT is missing. Run git pull or clone the repository again."
+fi
 
 find_teams() {
     # Teams of the accounts signed in to Xcode.
