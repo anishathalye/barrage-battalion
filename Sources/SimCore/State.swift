@@ -1,0 +1,191 @@
+import Foundation
+
+public struct RNG {
+    public var state: UInt64
+    public init(seed: UInt64) { state = seed &+ 0x9E37_79B9_7F4A_7C15 }
+    public mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+    public mutating func unit() -> Float { Float(next() >> 40) / Float(1 << 24) }
+    public mutating func range(_ a: Float, _ b: Float) -> Float { a + (b - a) * unit() }
+    public mutating func int(_ n: Int) -> Int { n <= 0 ? 0 : Int(next() % UInt64(n)) }
+}
+
+/// Deterministic sine approximation, so results do not depend on libm.
+@inline(__always) public func dsin(_ x: Float) -> Float {
+    let twoPi: Float = 6.2831853
+    var t = x / twoPi
+    t -= t.rounded(.down)
+    // t in [0,1); map to triangle-based parabola.
+    let u = t * 2 - 1            // [-1,1]
+    let y = 4 * u * (1 - abs(u)) // parabola
+    return -(0.775 * y + 0.225 * y * abs(y))
+}
+@inline(__always) public func dcos(_ x: Float) -> Float { dsin(x + 1.5707963) }
+@inline(__always) func clamp(_ v: Float, _ a: Float, _ b: Float) -> Float { v < a ? a : (v > b ? b : v) }
+
+public struct Soldier {
+    public var x: Float
+    public var z: Float
+    public var slotX: Float
+    public var slotZ: Float
+    public var born: Int
+    public var id: Int
+    public var fire: Float
+}
+
+public struct Gate {
+    public var id: Int
+    public var row: Int
+    public var baseX: Float
+    public var x: Float
+    public var z: Float
+    public var width: Float
+    public var value: Int
+    public var mult: Float
+    public var perPoint: Float
+    public var maxValue: Int
+    public var progress: Float
+    public var slide: Float
+    public var slideSpeed: Float
+    public var drift: Float
+    public var used: Bool
+    public var taken: Bool
+    public var lastHit: Int
+    public var born: Int
+
+    public var shootable: Bool { perPoint > 0 }
+    public var isGood: Bool { mult > 0 ? mult >= 1 : value >= 0 }
+    public func apply(_ n: Int) -> Int {
+        if mult > 0 { return Swift.max(mult >= 1 ? n : 0, Int((Float(n) * mult).rounded())) }
+        return Swift.max(0, n + value)
+    }
+}
+
+public struct Barrel {
+    public var id: Int
+    public var x: Float
+    public var z: Float
+    public var radius: Float
+    public var hp: Float
+    public var maxHP: Float
+    public var style: BarrelStyle
+    public var reward: RewardDef
+    public var drift: Float
+    public var alive: Bool
+    public var lastHit: Int
+    public var born: Int
+}
+
+public struct Enemy {
+    public var id: Int
+    public var def: Int
+    public var x: Float
+    public var z: Float
+    public var kx: Float
+    public var kz: Float
+    public var hp: Float
+    public var maxHP: Float
+    public var phase: Float
+    public var active: Bool
+    public var alive: Bool
+    public var lastHit: Int
+}
+
+public struct Projectile {
+    public var x: Float
+    public var z: Float
+    public var vx: Float
+    public var vz: Float
+    public var startZ: Float
+    public var range: Float
+    public var damage: Float
+    public var weapon: Int
+    public var alive: Bool
+}
+
+public struct Hazard {
+    public var id: Int
+    public var x: Float
+    public var halfWidth: Float
+    public var start: Int
+    public var hitAt: Int
+    public var loss: Float
+    public var wasInside: Bool
+    public var done: Bool
+}
+
+public enum BossMode { case approach, idle, windup, recover, dead }
+
+public struct Boss {
+    public var def: Int
+    public var x: Float
+    public var z: Float
+    public var hp: Float
+    public var maxHP: Float
+    public var armHP: Float
+    public var armMaxHP: Float
+    public var phase: Int
+    public var mode: BossMode
+    public var modeStart: Int
+    public var modeEnd: Int
+    public var attackIndex: Int
+    public var current: AttackDef?
+    public var lastHit: Int
+    public var armLastHit: Int
+    public var crush: Float
+    public var hpScale: Float
+
+    public var hasArm: Bool { armHP > 0 }
+}
+
+public enum LossCause: String { case horde, barrel, gate, slam, crush }
+
+public enum SimEvent {
+    case shot(x: Float, z: Float, weapon: Int)
+    case hitEnemy(x: Float, z: Float)
+    case enemyDied(def: Int, x: Float, z: Float, phase: Float, force: Float)
+    case explosion(x: Float, z: Float, radius: Float, big: Bool)
+    case hitBarrel(id: Int, x: Float, z: Float)
+    case barrelBroken(barrel: Barrel)
+    case barrelCrash(barrel: Barrel)
+    case gateTick(id: Int, value: Int, x: Float, z: Float)
+    case gateFlipped(id: Int, x: Float, z: Float)
+    case gateTaken(gate: Gate, delta: Int)
+    case soldierLost(x: Float, z: Float, cause: LossCause)
+    case squadGrew(amount: Int)
+    case weaponChanged(weapon: Int, level: Int)
+    case boost(damage: Float, fireRate: Float)
+    case bossArrived
+    case bossWindup(kind: AttackKind)
+    case bossSlam(x: Float, halfWidth: Float)
+    case bossPhase(Int)
+    case armBroken(x: Float, z: Float)
+    case bossDied(x: Float, z: Float)
+    case closeDodge
+    case won
+    case lost
+}
+
+public enum Outcome { case running, won, lost }
+
+public struct Stats {
+    public var kills = 0
+    public var barrels = 0
+    public var barrelsMissed = 0
+    public var dodges = 0
+    public var peak = 0
+    public var lostToHorde = 0
+    public var lostToBarrels = 0
+    public var lostToGates = 0
+    public var lostToBoss = 0
+    public var squadAtBoss = 0
+    public var bossSeconds: Float = 0
+    public var weaponsTaken: [Int] = []
+    public var timeline: [Int] = []
+    public init() {}
+}
