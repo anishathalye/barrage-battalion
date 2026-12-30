@@ -37,13 +37,15 @@ struct Corpse {
 
 struct FloatText {
     var s: String
-    var p: V3
     var c: V3
     var h: Float
     var t: Float = 0
     var life: Float = 1
-    var follow = false
+    var slot: CalloutSlot
 }
+
+/// Screen-anchored places for callouts, so they never overlap the squad count or leave the screen.
+enum CalloutSlot { case banner, gain, loss }
 
 struct Decal {
     var p: V3, r: Float, t: Float, life: Float, seed: Float, crack: Bool
@@ -57,7 +59,10 @@ final class Effects {
     var decals: [Decal] = []
     var rng = FXRandom()
     var shake: Float = 0
-    var anchor = V3()
+    /// Where the squad count sits this frame, in NDC.
+    var countNDC = V2(0, -0.3)
+    var countHalfWidth: Float = 0.1
+    var bannerY: Float = -0.84
     let shard: Mesh, chunk: Mesh, casing: Mesh, tire: Mesh
 
     init(_ r: Renderer) {
@@ -100,29 +105,25 @@ final class Effects {
                                  spin: rng.r(-14, 14), scale: scale * rng.r(0.6, 1.4), tint: c * rng.r(0.7, 1.2), life: rng.r(0.9, 1.6)))
         }
     }
-    func text(_ s: String, _ p: V3, _ c: V3, h: Float = 1.4, life: Float = 1.1) {
-        if texts.count > 10 { texts.removeFirst() }
-        texts.append(FloatText(s: s, p: p, c: c, h: h, life: life))
-    }
-    /// Callout that rides along with the squad. `off` is relative to `anchor`.
-    func callout(_ s: String, _ off: V3, _ c: V3, h: Float = 1.2, life: Float = 1.1) {
-        texts.removeAll { $0.follow && abs($0.p.z - off.z) < 0.5 && abs($0.p.x - off.x) < 0.5 }
-        texts.append(FloatText(s: s, p: off, c: c, h: h, life: life, follow: true))
+    /// Callout pinned to a screen slot. `h` is a fraction of the screen width.
+    func callout(_ s: String, _ slot: CalloutSlot, _ c: V3, h: Float = 0.11, life: Float = 1.1) {
+        texts.removeAll { $0.slot == slot }
+        texts.append(FloatText(s: s, c: c, h: h, life: life, slot: slot))
     }
 
     func explosion(_ p: V3, r: Float, big: Bool) {
-        let k: Float = big ? 1.0 : 0.7
+        let k: Float = big ? 0.8 : 0.6
         let c = p + V3(0, 0.6, 0)
-        glow(c, V3(2.5, 1.1, 0.3), r * 1.3 * k, 0.2)
-        add(Particle(p: V3(p.x, 0.08, p.z), v: .zero, life: 0.3, max: 0.3, s0: r * 1.6, s1: r * 2, c: V3(1.8, 0.7, 0.15), a: 0.7, shape: .glow, ground: true))
-        let n = big ? 8 : 3
+        glow(c, V3(1.5, 0.6, 0.12), r * 0.9 * k, 0.14)
+        add(Particle(p: V3(p.x, 0.08, p.z), v: .zero, life: 0.25, max: 0.25, s0: r * 1.2, s1: r * 1.5, c: V3(1.2, 0.4, 0.08), a: 0.5, shape: .glow, ground: true))
+        let n = big ? 6 : 2
         for _ in 0..<n {
-            let l = rng.r(0.3, 0.5) * (big ? 1.5 : 1)
+            let l = rng.r(0.22, 0.38) * (big ? 1.5 : 1)
             let d = rng.dir()
-            add(Particle(p: c + d * r * 0.3, v: V3(d.x, abs(d.y) + 0.3, d.z) * r * 1.6, life: l, max: l, s0: r * 0.45, s1: r * 0.85 * k,
-                         c: V3(1, 1, 1), a: 1, shape: .fire, drag: 3, rot: rng.r(0, 6), spin: rng.r(-2, 2), seed: rng.f(), additive: false))
+            add(Particle(p: c + d * r * 0.25, v: V3(d.x, abs(d.y) + 0.3, d.z) * r * 1.3, life: l, max: l, s0: r * 0.35, s1: r * 0.8 * k,
+                         c: V3(1, 1, 1), a: big ? 0.9 : 0.75, shape: .fire, drag: 3, rot: rng.r(0, 6), spin: rng.r(-2, 2), seed: rng.f(), additive: false))
         }
-        smoke(c + V3(0, 0.5, 0), big ? 5 : 1, c: V3(0.16, 0.15, 0.15), size: r * 0.5, life: big ? 1.4 : 0.7, a: 0.4, spread: r, rise: 2.5)
+        if big || rng.f() < 0.4 { smoke(c + V3(0, 0.5, 0), big ? 4 : 1, c: V3(0.14, 0.13, 0.13), size: r * 0.4, life: big ? 1.1 : 0.5, a: 0.3, spread: r, rise: 2.5) }
         sparks(c, big ? 16 : 4, V3(4, 1.8, 0.4), speed: big ? 14 : 9, life: 0.4)
         if big { ring(V3(p.x, 0.1, p.z), V3(2, 1.0, 0.4), r * 0.3, r * 1.4, 0.35, w: 0.12) }
         if big || rng.f() < 0.15 { decal(p, r: r * 0.8, crack: false) }
@@ -242,13 +243,21 @@ final class Effects {
         for t in texts {
             let k = t.t / t.life
             let pop = easeOutBack(t.t / 0.25)
-            var p = t.p + V3(0, easeOut(k) * 1.2, 0)
-            if t.follow {
-                p = anchor + t.p + V3(0, easeOut(k) * 0.5, 0)
-                let lim = max(0, 5.2 - font.width(t.s, t.h) / 2)
-                p.x = max(-lim, min(lim, p.x))
+            let a = sat((1 - k) * 3)
+            let slot = t.slot
+            let h = min(t.h, 0.9 / max(0.1, font.width(t.s, 1)))
+            let hw = font.width(t.s, h)   // half width in NDC
+            var c: V2
+            switch slot {
+            case .banner: c = V2(0, bannerY)
+            case .gain: c = countNDC + V2(countHalfWidth + hw + 0.04, easeOut(k) * 0.05)
+            case .loss: c = countNDC + V2(-(countHalfWidth + hw + 0.04), -easeOut(k) * 0.03)
             }
-            font.draw(t.s, at: p, h: t.h * pop, color: t.c, alpha: sat((1 - k) * 3), into: &f.text)
+            // Flip to the other side of the count near a screen edge.
+            if abs(c.x) + hw > 0.96 && slot != .banner { c.x = 2 * countNDC.x - c.x }
+            c.x = max(-0.96 + hw, min(0.96 - hw, c.x))
+            let (p, width) = f.screenPoint(c)
+            font.draw(t.s, at: p, h: h * width * pop, color: t.c, alpha: a, into: &f.text)
         }
     }
 }

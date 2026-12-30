@@ -242,6 +242,8 @@ final class Game: NSObject, MTKViewDelegate {
         lastT = now
         if model.screen != .paused { update(real) }
         let sz = view.drawableSize
+        scene.hideText = model.screen == .results || model.screen == .paused
+        scene.fx.bannerY = model.hint == nil ? -0.84 : -0.7
         scene.render(aspect: Float(sz.width / max(1, sz.height)))
         renderer.draw(in: view)
     }
@@ -295,6 +297,7 @@ final class Game: NSObject, MTKViewDelegate {
     }
 
     private func contextualHints() {
+        if sim.barrels.contains(where: { $0.group != 0 && $0.z - sim.squadZ < 34 }) { showHint("linked", "Linked barrels: break one and the other is lost") }
         guard sim.stageIndex == 0 || sim.inBossFight else { return }
         for g in sim.gates where g.shootable && g.value < 0 && g.z - sim.squadZ < 32 && !g.used {
             showHint("deep", "Keep firing at the red gate to raise its number")

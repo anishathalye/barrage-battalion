@@ -194,7 +194,7 @@ struct HUDView: View {
                     Text(h).font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(.white).multilineTextAlignment(.center)
                         .padding(.horizontal, 16).padding(.vertical, 10)
                         .background(Capsule().fill(Color.ink.opacity(0.65)))
-                        .padding(.horizontal, 24).padding(.bottom, 18)
+                        .padding(.horizontal, 24).padding(.bottom, 6)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                         .id(h)
                 }
@@ -202,7 +202,7 @@ struct HUDView: View {
         }
         .animation(.easeOut(duration: 0.25), value: m.hint)
         .overlay(alignment: .top) {
-            if let b = m.banner { BannerView(b: b).id(b.id).padding(.top, 190).allowsHitTesting(false) }
+            if let b = m.banner { BannerView(b: b).id(b.id).padding(.top, 230).allowsHitTesting(false) }
         }
         .animation(.easeOut(duration: 0.3), value: m.banner)
     }

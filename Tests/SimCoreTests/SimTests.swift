@@ -52,6 +52,18 @@ final class SimTests: XCTestCase {
         XCTAssertGreaterThan(sim.dps, before)
     }
 
+    func testLinkedBarrelsAreOneChoice() throws {
+        let sim = Simulation(content: try content(), stage: 0)
+        sim.barrels.removeAll()
+        for (x, g) in [(-3, 1), (3, 1), (0, 2)] as [(Float, Int)] {
+            sim.spawn(StageEvent(kind: .barrel, at: 20, x: x, hp: 10, reward: RewardDef(troops: 5), group: g))
+        }
+        let before = sim.count
+        sim.damageBarrel(0, 100)
+        XCTAssertEqual(sim.count, before + 5)
+        XCTAssertEqual(sim.barrels.map { $0.alive }, [false, false, true])
+    }
+
     func testExpertWinsFirstStageAndIdleLoses() throws {
         let c = try content()
         XCTAssertEqual(play(c).outcome, .won)

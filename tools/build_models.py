@@ -19,8 +19,8 @@ def done(m, ao=0.5, rays=12, ground=True, strength=0.75):
 
 
 BLUE = M('#2F7BFF', 0.45)
-BLUE_D = M('#1F4FB8', 0.6)
-BLUE_L = M('#6FA8FF', 0.4)
+BLUE_D = M('#1A3C8C', 0.6)
+BLUE_L = M('#7DB4FF', 0.4)
 KHAKI = M('#C2A878', 0.85)
 KHAKI_D = M('#8C7650', 0.85)
 SKIN = M('#E8B48C', 0.6)
@@ -86,29 +86,30 @@ def soldier(name, weapon, lod=False):
             m.box(DARK, (x, 0.32, -0.1), (0.13, 0.12, 0.06), 0.02)
     m.bone(0, (0, hip, 0))
     m.box(BLUE, (0, 0.76, 0), (0.5, 0.5, 0.32), bv * 2, seg=1 if lod else 2, taper=(1.12, 1.05))
-    m.box(KHAKI, (0, 0.8, 0), (0.54, 0.34, 0.37), bv, taper=(1.05, 1.0))
+    m.box(KHAKI, (0, 0.76, -0.01), (0.52, 0.26, 0.36), bv, taper=(1.05, 1.0))
     m.box(DARK, (0, 0.57, 0), (0.53, 0.08, 0.35), 0)
     # backpack, the side the camera sees most
-    m.box(KHAKI_D, (0, 0.82, 0.27), (0.4, 0.4, 0.2), bv * 1.5, seg=1 if lod else 2)
+    m.box(KHAKI_D, (0, 0.78, 0.24), (0.32, 0.32, 0.16), bv * 1.2, seg=1 if lod else 2)
     if not lod:
-        m.box(KHAKI, (0, 0.76, 0.38), (0.26, 0.18, 0.06), 0.02)
-        m.cyl(M('#6E7A55', 0.9), (0, 1.06, 0.27), 0.08, 0.44, rot=(0, 0, 90), seg=8, bevel=0.02)
+        m.box(KHAKI, (0, 0.75, 0.33), (0.2, 0.14, 0.05), 0.02)
         for i in (-1, 0, 1):
             m.box(KHAKI_D, (i * 0.14, 0.72, -0.2), (0.11, 0.13, 0.07), 0.015)
-        m.box(BLUE_L, (0.0, 0.95, 0.375), (0.3, 0.05, 0.02))
     # head
     m.bone(1, (0, 1.02, 0))
     m.ball(SKIN, (0, 1.2, -0.01), (0.2, 0.21, 0.2), seg=sg, rings=4 if lod else 7)
     if not lod:
         m.box(DARK, (0, 1.22, -0.18), (0.26, 0.07, 0.06), 0.02)
         m.box(M('#FFC860', 0.2, 0.5), (0, 1.225, -0.205), (0.2, 0.04, 0.02))
-    m.lathe(BLUE, (0, 1.25, 0.01), [(0.27, -0.03), (0.285, 0.0), (0.26, 0.05), (0.25, 0.14), (0.19, 0.24), (0.09, 0.29), (0, 0.3)],
+    m.push((0, 1.24, 0.01), scale=1.12)
+    m.lathe(BLUE_D, (0, 0, 0), [(0.27, -0.05), (0.29, 0.0), (0.27, 0.03)], seg=8 if lod else 14, smooth=70)
+    m.lathe(M('#3F8CFF', 0.35), (0, 0, 0), [(0.27, 0.02), (0.26, 0.05), (0.25, 0.14), (0.19, 0.24), (0.09, 0.29), (0, 0.3)],
             seg=8 if lod else 14, smooth=70)
-    m.box(WHITE, (0, 1.535, 0.01), (0.07, 0.04, 0.3), 0 if lod else 0.015)
+    m.box(WHITE, (0, 0.285, 0), (0.08, 0.04, 0.3), 0 if lod else 0.015)
     if not lod:
-        m.box(WHITE, (0, 1.47, 0.2), (0.07, 0.04, 0.16), rot=(50, 0, 0))
-        m.box(WHITE, (0, 1.47, -0.18), (0.07, 0.04, 0.16), rot=(-50, 0, 0))
-        m.box(DARK, (0, 1.36, -0.26), (0.1, 0.08, 0.05), 0.01)
+        m.box(WHITE, (0, 0.22, 0.19), (0.08, 0.04, 0.16), rot=(50, 0, 0))
+        m.box(WHITE, (0, 0.22, -0.19), (0.08, 0.04, 0.16), rot=(-50, 0, 0))
+        m.box(DARK, (0, 0.11, -0.27), (0.1, 0.08, 0.05), 0.01)
+    m.pop()
     # arms and weapon share bone 6 so recoil moves them together
     sh = 0.93
     if weapon == 'rocket':
@@ -141,24 +142,24 @@ def soldier(name, weapon, lod=False):
 def zombie(name, kind, variant=0, lod=False):
     m = Model(name)
     rnd = random.Random(variant * 7 + len(kind))
-    shirts = ['#C8402E', '#B5532F', '#A8323A', '#C9603A']
-    pants = ['#5A3A36', '#4A4048', '#6B4A3A', '#553030']
-    skins = ['#B9A58E', '#A8A48C', '#C2A090', '#9FA088']
+    shirts = ['#D8352A', '#C24A2C', '#B8263A', '#D85A30']
+    pants = ['#4A2E2C', '#3E3640', '#5A3A30', '#4A2828']
+    skins = ['#D09A84', '#C4A08A', '#D8A090', '#BE9C88']
     shirt = M(shirts[variant % 4], 0.9)
     shirt_d = M(shade(shirt.c, 0.7), 0.9)
     pant = M(pants[variant % 4], 0.9)
     skin = M(skins[variant % 4], 0.75)
     eye = M('#FFD23A', 0.3, emit=1.0)
-    sg = 5 if lod else 8
+    sg = 6 if lod else 8
     rg = 4 if lod else 5
-    bv = 0 if lod else 0.04
+    bv = 0.05 if lod else 0.04
 
     if kind == 'sprinter':
         hip, tw, th, td, lean, hr = 0.6, 0.36, 0.5, 0.24, -28, 0.19
         shirt = M('#E0562A', 0.85); shirt_d = M('#9A3420', 0.9); pant = M('#3E3A44', 0.9)
     elif kind == 'bloater':
         hip, tw, th, td, lean, hr = 0.42, 0.8, 0.7, 0.7, -6, 0.2
-        shirt = M('#8E3B2E', 0.9); shirt_d = M('#6A2A24', 0.9); skin = M('#C9A07A', 0.55)
+        shirt = M('#6A2E5A', 0.9); shirt_d = M('#4A2040', 0.9); skin = M('#E0A860', 0.55)
     else:
         hip, tw, th, td, lean, hr = 0.5, 0.46, 0.5, 0.3, -16, 0.21
 
@@ -167,7 +168,7 @@ def zombie(name, kind, variant=0, lod=False):
         x = side * tw * 0.27
         m.bone(b, (x, hip, 0))
         m.limb(pant, (x, hip, 0), (x, 0.12, 0), lw * 1.1, lw * 0.9, seg=sg)
-        m.box(M('#2E2624', 0.9), (x, 0.07, -0.05), (lw * 1.8, 0.14, lw * 2.8), bv * 0.7)
+        m.box(M('#2E2624', 0.9), (x, 0.07, -0.05), (lw * 1.8, 0.14, lw * 2.8), 0 if lod else bv * 0.7)
 
     m.bone(0, (0, hip, 0))
     m.push((0, hip, 0), (lean, 0, 0))
@@ -207,8 +208,8 @@ def zombie(name, kind, variant=0, lod=False):
     hc = (0.03 if variant % 2 else -0.02, neck[1] + hr * 0.85, neck[2] - 0.05)
     m.push(hc, (0, 0, 10 if variant % 2 else -8))
     m.ball(skin, (0, 0, 0), (hr, hr * 1.05, hr), seg=sg + 2, rings=rg + 1)
-    m.box(skin, (0, -hr * 0.7, -hr * 0.35), (hr * 1.1, hr * 0.5, hr * 1.0), bv * 0.6)
     if not lod:
+        m.box(skin, (0, -hr * 0.7, -hr * 0.35), (hr * 1.1, hr * 0.5, hr * 1.0), bv * 0.6)
         m.box(M('#3A1A18', 0.9), (0, -hr * 0.5, -hr * 0.88), (hr * 0.8, hr * 0.28, 0.05))
         for s in (-1, 1):
             m.ball(M('#2A2020', 0.9), (s * hr * 0.4, hr * 0.1, -hr * 0.82), hr * 0.26, seg=6, rings=4)
@@ -219,7 +220,7 @@ def zombie(name, kind, variant=0, lod=False):
                 m.prism(M('#F2E6D0', 0.8), (0, hr * 0.8, -0.1 + i * 0.08), [(-0.04, 0), (0.04, 0), (0.06, 0.16)], 0.05, rot=(0, 90, 0))
         elif kind == 'shambler':
             if variant % 4 == 0:
-                m.lathe(M('#D8A020', 0.5), (0, hr * 0.3, 0), [(hr * 1.3, 0), (hr * 1.3, 0.03), (hr * 1.05, 0.04), (hr * 0.9, hr * 0.6), (0, hr * 0.95)], seg=10)
+                m.lathe(M('#7A3A2A', 0.6), (0, hr * 0.3, 0), [(hr * 1.3, 0), (hr * 1.3, 0.03), (hr * 1.05, 0.04), (hr * 0.9, hr * 0.6), (0, hr * 0.95)], seg=10)
             elif variant % 4 != 3:
                 m.ball(hair, (0, hr * 0.25, 0.03), (hr * 1.06, hr * 0.95, hr * 1.06), seg=8, rings=6, cut=0.0)
     else:
@@ -251,13 +252,13 @@ def zombie(name, kind, variant=0, lod=False):
 
 def boss(name, variant):
     m = Model(name)
-    skin = M('#B98A78' if variant == 0 else '#A89A86', 0.6)
-    skin_d = M(shade(skin.c, 0.8), 0.65)
-    vest = M('#E07A1E' if variant == 0 else '#C9A227', 0.7)
+    skin = M('#A9B48C' if variant == 0 else '#8FA08A', 0.6)
+    skin_d = M(shade(skin.c, 0.75), 0.65)
+    vest = M('#7A3FB0' if variant == 0 else '#C8303C', 0.7)
     vest_d = M(shade(vest.c, 0.7), 0.8)
-    refl = M('#E6E6D8', 0.3, 0.3)
-    jeans = M('#4B4F5C' if variant == 0 else '#5C5048', 0.9)
-    hat = M('#F0B81E' if variant == 0 else '#E8E4DA', 0.35)
+    refl = M('#F0E6B0', 0.3, 0.3)
+    jeans = M('#3A3F52' if variant == 0 else '#4A3E48', 0.9)
+    hat = M('#F5BC1E' if variant == 0 else '#F2EEE4', 0.35)
     steel = M('#D9A21B', 0.45, 0.4)
     iron = M('#4A4E55', 0.4, 0.7)
     hip = 2.3
@@ -309,7 +310,11 @@ def boss(name, variant):
     m.ball(skin, s, 0.95, seg=14, rings=10)
     m.limb(skin, s, (2.75, 3.6, -0.3), 0.75, 0.62, seg=12)
     m.limb(skin, (2.75, 3.6, -0.3), (2.7, 2.5, -1.0), 0.65, 0.6, seg=12)
-    m.ball(M('#7A5A3A', 0.8), (2.7, 2.2, -1.2), (0.75, 0.7, 0.75), seg=12, rings=8)
+    glove = M('#7A5A3A', 0.8)
+    m.box(glove, (2.7, 2.2, -1.2), (1.3, 1.2, 1.3), 0.3, seg=2, rot=(-30, 0, 0))
+    for k in range(4):
+        m.box(M('#5E442C', 0.8), (2.25 + k * 0.3, 1.85, -1.75), (0.26, 0.5, 0.45), 0.1, rot=(-30, 0, 0))
+    m.box(glove, (2.0, 2.3, -1.5), (0.35, 0.6, 0.6), 0.12, rot=(-30, 0, 0))
     m.torus(iron, (2.72, 2.85, -0.8), 0.62, 0.12, rot=(-30, 0, 0), seg=12)
     # crane arm on model -X
     s = (-2.15, 4.9, 0)
@@ -456,11 +461,11 @@ def debris():
 
 # ------------------------------------------------------------------ bridge
 
-CONC = M('#B9B4AA', 0.9)
-CONC_D = M('#8F8B84', 0.9)
-STEEL = M('#7D8C99', 0.5, 0.5)      # muted slate so gameplay colours stay clear
-STEEL_D = M('#5C6A77', 0.55, 0.5)
-STEEL_L = M('#A3AFB8', 0.5, 0.5)
+CONC = M('#8E8B86', 0.9)
+CONC_D = M('#6E6C69', 0.9)
+STEEL = M('#6A7886', 0.55, 0.4)      # muted slate so gameplay colours stay clear
+STEEL_D = M('#4C5866', 0.6, 0.4)
+STEEL_L = M('#86929C', 0.55, 0.4)
 
 
 def bridge_segment():
@@ -490,10 +495,10 @@ def bridge_segment():
             m.beam(STEEL_D, (8.3, -4.0, -i * 4 - 2), (8.3, -1.6, -i * 4 - 4), 0.3)
         m.box(STEEL_D, (8.3, -4.0, -L / 2), (0.4, 0.4, L))
         # lamp post
-        m.cyl(STEEL_D, (7.4, 3.5, -10), 0.13, 6.6, r2=0.09, seg=8)
-        m.beam(STEEL_D, (7.4, 6.7, -10), (6.0, 7.2, -10), 0.12)
-        m.box(STEEL_D, (5.7, 7.2, -10), (0.9, 0.18, 0.4), 0.05)
-        m.box(M('#FFF4DC', 0.3, emit=0.6), (5.7, 7.1, -10), (0.7, 0.05, 0.3))
+        m.cyl(STEEL_D, (7.4, 2.6, -10), 0.13, 4.8, r2=0.09, seg=8)
+        m.beam(STEEL_D, (7.4, 4.9, -10), (6.9, 5.3, -10), 0.12)
+        m.box(STEEL_D, (6.7, 5.3, -10), (0.7, 0.18, 0.4), 0.05)
+        m.box(M('#FFF4DC', 0.3, emit=0.5), (6.7, 5.2, -10), (0.5, 0.05, 0.3))
         m.box(CONC, (7.4, 0.45, -10), (0.5, 0.4, 0.5), 0.05)
         m.pop()
     m.box(CONC_D, (0, -0.8, -L / 2), (16, 1.5, L))
@@ -539,29 +544,6 @@ def cables():
                 m.box(STEEL_L, (x, y(t0) / 2 - 0.5, z), (0.14, y(t0) + 1, 0.14))
                 m.box(STEEL_D, (x - s * 1.4, -1.0, z), (3.0, 0.6, 0.6))
     return done(m, 0)
-
-
-def car(name, color, kind=0):
-    m = Model(name)
-    paint = M(color, 0.35, 0.4)
-    glass = M('#2C3640', 0.15, 0.6)
-    if kind == 0:
-        m.box(paint, (0, 0.7, 0), (1.9, 0.65, 4.2), 0.18, seg=2)
-        m.box(glass, (0, 1.25, 0.2), (1.7, 0.6, 2.3), 0.1, taper=(0.85, 0.7))
-        m.box(paint, (0, 1.56, 0.2), (1.45, 0.1, 1.55), 0.04)
-    else:
-        m.box(paint, (0, 0.9, 0), (2.0, 1.0, 4.6), 0.15, seg=2)
-        m.box(paint, (0, 1.75, 0.6), (1.95, 0.9, 3.2), 0.15)
-        m.box(glass, (0, 1.7, -1.25), (1.8, 0.7, 0.8), 0.08, taper=(0.95, 0.6))
-    m.box(DARK, (0, 0.45, -2.15 - kind * 0.2), (1.9, 0.25, 0.2), 0.05)
-    m.box(DARK, (0, 0.45, 2.15 + kind * 0.2), (1.9, 0.25, 0.2), 0.05)
-    for s in (-1, 1):
-        m.box(M('#F4EEDC', 0.2), (s * 0.65, 0.8, -2.1 - kind * 0.3), (0.4, 0.18, 0.06))
-        m.box(M('#8A2A22', 0.3), (s * 0.65, 0.85, 2.1 + kind * 0.3), (0.4, 0.16, 0.06))
-        for z in (-1.3, 1.3):
-            m.cyl(M('#222326', 0.9), (s * 0.92, 0.38, z), 0.38, 0.3, rot=(0, 0, 90), seg=12)
-            m.cyl(GUN_L, (s * 1.08, 0.38, z), 0.2, 0.02, rot=(0, 0, 90), seg=8)
-    return done(m, 1.0, 8)
 
 
 def clutter():
@@ -668,12 +650,12 @@ for w in ('rifle', 'minigun', 'rocket'):
     soldier('soldier_' + w + '_lod', w, lod=True)
 for v in range(4):
     zombie(f'shambler{v}', 'shambler', v)
-zombie('shambler_lod', 'shambler', 1, lod=True)
+zombie('shambler_lod', 'shambler', 0, lod=True)
 zombie('sprinter', 'sprinter', 0)
 zombie('bloater', 'bloater', 0)
 boss('wrecker', 0)
 boss('foreman', 1)
-drum('drum', '#5E6E52', '#C9B98A')
+drum('drum', '#6B5A48', '#3A3430')
 drum('drum_bomb', '#C99A1E', '#E8C040', bomb=True)
 tire()
 gate_post()
@@ -682,7 +664,6 @@ debris()
 bridge_segment()
 tower()
 cables()
-car('car0', '#8E949A'); car('car1', '#A89A80'); car('car2', '#6F7F78', 1); car('car3', '#C8C6C0', 1)
 clutter()
 skyline()
 os.makedirs(os.path.join(ROOT, 'App', 'Resources'), exist_ok=True)

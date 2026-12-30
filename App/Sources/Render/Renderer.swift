@@ -31,7 +31,7 @@ struct Instance {
     }
 }
 
-enum SpriteShape: Float { case glow, smoke, tracer, ring, blob, gate, hazard, glyph, rect, fire, star, marker, crack, beam }
+enum SpriteShape: Float { case glow, smoke, tracer, ring, blob, gate, hazard, glyph, rect, fire, star, marker, crack, beam, tether }
 
 struct Sprite {
     var pos: V4, col: V4, ax: V4, uv: V4, ex: V4
@@ -57,6 +57,13 @@ final class Frame {
     var road = V4(-5.6, 5.6, 0, 0)
     var water = V4()
     var post = V4(1, 0.5, 0, 0)
+
+    /// World point under an NDC coordinate at a fixed depth, plus the world width of the screen there.
+    func screenPoint(_ c: V2, depth: Float = 0.05) -> (V3, Float) {
+        func un(_ x: Float) -> V3 { let w = u.invViewProj * V4(x, c.y, depth, 1); return V3(w.x, w.y, w.z) / w.w }
+        return (un(c.x), distance(un(-1), un(1)))
+    }
+    func ndc(_ p: V3) -> V2 { let w = u.viewProj * V4(p, 1); return V2(w.x, w.y) / w.w }
 
     func reset() {
         decals.removeAll(keepingCapacity: true); alpha.removeAll(keepingCapacity: true)
