@@ -101,7 +101,9 @@ public final class Bot {
             case .demolitions: pv *= sim.hasHeavy ? 1.4 : 0.5
             case .lastStand: pv *= sim.count < 40 ? 1.5 : 0.4
             case .recruiter, .rally, .bulwark, .reserves: if preference == .troops { pv *= 1.6 }
-            case .salvage, .frenzy, .giantSlayer: if preference == .weapons { pv *= 1.5 }
+            case .salvage, .frenzy, .giantSlayer, .marksman, .overwatch: if preference == .weapons { pv *= 1.5 }
+            case .medic, .scavenger: if preference == .troops { pv *= 1.6 }
+            case .commander: pv *= sim.supports.isEmpty ? 0.8 : 1.2
             default: break
             }
             v += pv

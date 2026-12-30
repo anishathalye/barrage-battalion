@@ -24,6 +24,14 @@ struct Look {
         Look(sunDir: normalize(V3(0.5, 0.7, 0.45)), sun: V3(2.7, 2.05, 1.65), sky: V3(0.52, 0.5, 0.64), ground: V3(0.3, 0.25, 0.24),
              fog: V3(0.38, 0.2, 0.17), fogDensity: 0.003, exposure: 1.05,
              photo: 1, chroma: 0.25, contrast: 1.0, gain: V3(1.3, 0.85, 0.7)),
+        // Cold, overcast morning
+        Look(sunDir: normalize(V3(0.35, 0.85, 0.4)), sun: V3(2.3, 2.45, 2.7), sky: V3(0.52, 0.62, 0.78), ground: V3(0.27, 0.3, 0.32),
+             fog: V3(0.36, 0.46, 0.54), fogDensity: 0.0032, exposure: 1.0,
+             photo: 0, chroma: 0.3, contrast: 0.75, gain: V3(0.95, 1.05, 1.15)),
+        // Toxic haze over the swarm
+        Look(sunDir: normalize(V3(-0.5, 0.7, 0.45)), sun: V3(2.5, 2.35, 1.7), sky: V3(0.5, 0.56, 0.6), ground: V3(0.28, 0.28, 0.22),
+             fog: V3(0.27, 0.28, 0.16), fogDensity: 0.0032, exposure: 1.08,
+             photo: 2, chroma: 0.3, contrast: 1.0, gain: V3(1.15, 1.1, 0.75)),
     ]
 }
 
@@ -138,6 +146,7 @@ final class SceneRenderer {
 
     func rewardLabel(_ rw: RewardDef) -> String? {
         if let t = rw.troops { return "+\(t)" }
+        if rw.damage != nil && rw.fireRate != nil { return "OVERDRIVE" }
         if let d = rw.damage { return "+\(Int((d * 100).rounded()))% DMG" }
         if let d = rw.fireRate { return "+\(Int((d * 100).rounded()))% RATE" }
         return nil

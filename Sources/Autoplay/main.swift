@@ -3,7 +3,7 @@ import SimCore
 
 // Headless balance harness.
 //   autoplay [--content path] [--stage N] [--runs N] [--bots a,b] [--prefs a,b] [--trace] [--check]
-//            [--run [--route 0|1] [--fav id,id]]
+//            [--run [--route 0|1] [--fav id,id] [--threat N] [--twist N] [--seed N] [--layouts]]
 
 var args = Array(CommandLine.arguments.dropFirst())
 func opt(_ name: String) -> String? {
@@ -69,20 +69,37 @@ func f(_ v: Double) -> String { String(format: "%.0f", v) }
 var failed = false
 let start = Date()
 var simSeconds = 0.0
+let threat = Int(opt("--threat") ?? "0") ?? 0
+let forcedTwist = opt("--twist").flatMap { Int($0) }
+let seedBase = UInt64(opt("--seed") ?? "2") ?? 2
+var runCache: [Int: Content] = [:]
+func runContent(_ seed: UInt64) -> Content {
+    let t = forcedTwist ?? content.twist(for: seed)
+    if let c = runCache[t] { return c }
+    let c = content.forRun(threat: threat, twist: t)
+    runCache[t] = c
+    return c
+}
+
 if args.contains("--run"), let rd = content.run, let first = content.stageIndex(rd.start) {
-    print("\n== Run: \(rd.name) ==")
+    print("\n== Run: \(rd.name), threat \(threat) ==")
     print(pad("bot", 18) + ["win%", "clear", "time", "left", "n@2", "n@3", "dps@2", "dps@3", "fight", "maxF", "react", "dodge", "-horde", "-strk", "-boss", "score"].map { pad($0, 7) }.joined())
     var picks: [String: (Int, Int)] = [:]
+    var layouts: [String: (Int, Int)] = [:]
     for skill in skills {
         for pref in (skill == .idle || skill == .random ? [.balanced] : prefs) {
             let n = skill == .idle ? min(runs, 3) : runs
             var acc = [Double](repeating: 0, count: 16)
             var fights = 0.0, maxF = 0.0, at2 = 0.0, at3 = 0.0
             for r in 0..<n {
-                let seed = UInt64(r + 1)
-                var sim = run(first, skill, pref, seed, trace: trace && r == 0)
+                let seed = seedBase &+ UInt64(r)
+                var sim = run(first, skill, pref, seed, trace: trace && r == 0, sim: Simulation(content: runContent(seed), stage: first, seed: seed))
                 var cleared = 0, fight = 0.0
                 while true {
+                    if args.contains("--layouts") {
+                        let k = "\(sim.stage.id)#\(sim.layoutIndex)"
+                        let o = layouts[k] ?? (0, 0); layouts[k] = (o.0 + 1, o.1 + (sim.outcome == .won ? 1 : 0))
+                    }
                     simSeconds += Double(sim.time); acc[2] += Double(sim.time)
                     if sim.stats.bossSeconds > 0 { fight += Double(sim.stats.bossSeconds); fights += 1; maxF = max(maxF, Double(sim.stats.bossSeconds)) }
                     if sim.outcome == .won { cleared += 1 }
@@ -96,8 +113,9 @@ if args.contains("--run"), let rd = content.run, let first = content.stageIndex(
                 acc[0] += won ? 100 : 0; acc[1] += Double(cleared); acc[3] += Double(sim.count); acc[8] += fight
                 acc[10] += Double(s.reactions); acc[11] += Double(s.dodges); acc[12] += Double(s.lostToHorde)
                 acc[13] += Double(s.lostToStrikes); acc[14] += Double(s.lostToBoss); acc[15] += Double(sim.carriedScore + sim.score)
-                let ids = sim.attachments.map { content.attachmentDefs[$0].id } + sim.perks.map { content.perkDefs[$0].id }
+                var ids = sim.attachments.map { content.attachmentDefs[$0].id } + sim.perks.map { content.perkDefs[$0].id }
                     + sim.supports.map { content.supportDefs[$0.def].id } + sim.path.dropFirst().map { content.stages[$0].id }
+                ids.append("~" + (sim.twist?.name ?? "none"))
                 for i in ids { let o = picks[i] ?? (0, 0); picks[i] = (o.0 + 1, o.1 + (won ? 1 : 0)) }
             }
             let row = acc.enumerated().map { i, v -> String in
@@ -118,7 +136,7 @@ if args.contains("--run"), let rd = content.run, let first = content.stageIndex(
         }
     }
     print("\npicks (taken, win%):")
-    for (k, v) in picks.sorted(by: { $0.key < $1.key }) { print("  " + pad(k, 16) + pad("\(v.0)", 6) + "\(v.1 * 100 / v.0)%") }
+    for (k, v) in picks.sorted(by: { $0.key < $1.key }) + layouts.sorted(by: { $0.key < $1.key }) { print("  " + pad(k, 16) + pad("\(v.0)", 6) + "\(v.1 * 100 / v.0)%") }
 }
 
 for st in (args.contains("--run") ? [] : stages) {

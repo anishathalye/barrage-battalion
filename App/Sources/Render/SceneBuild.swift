@@ -208,7 +208,7 @@ extension SceneRenderer {
         }
         if let it = BuildItem(sim.content, g.reward) { return (it.icon, it.name.uppercased()) }
         guard let rw = g.reward else { return ("shippingbox.fill", "") }
-        let icon = rw.fireRate != nil ? "gauge.with.dots.needle.100percent" : (rw.troops != nil ? "person.2.fill" : "scope")
+        let icon = rw.fireRate != nil && rw.damage == nil ? "gauge.with.dots.needle.100percent" : (rw.troops != nil ? "person.2.fill" : "scope")
         return (icon, rewardLabel(rw) ?? rw.weapon.flatMap { sim.content.weaponIndex($0) }.map { sim.content.weapons[$0].name.uppercased() } ?? "")
     }
 

@@ -46,6 +46,11 @@ extension Simulation {
         barrels.removeAll()
         gates.removeAll()
         emit(.bossDied(x: b.x, z: b.z))
+        if mods.has(.medic) {
+            let lost = stats.lostToHorde + stats.lostToBarrels + stats.lostToBoss + stats.lostToStrikes
+            let back = Int((Float(lost) * mods.p(.medic)).rounded())
+            if back > 0 { addSoldiers(back); trigger(.medic) }
+        }
         if let r = stage.route, !(r.next ?? []).isEmpty {
             exiting = true
             pace = 0
@@ -81,6 +86,7 @@ extension Simulation {
         if phase != b.phase {
             b.phase = phase
             b.attackIndex = 0
+            if isRun && runSeed != guidedSeed { b.attackIndex = rng.int(max(1, def.phases[phase].attacks.count)) }
             emit(.bossPhase(phase))
         }
         let ph = def.phases[b.phase]
@@ -275,6 +281,7 @@ extension Simulation {
             soldiers = soldiers.enumerated().filter { !drop.contains($0.offset) }.map { $0.element }
             count -= loss
             if h.z == nil { stats.lostToBoss += loss } else { stats.lostToStrikes += loss }
+            if loss > 0 { provoke() }
             syncSoldiers()
         }
     }

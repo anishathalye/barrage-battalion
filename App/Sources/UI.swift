@@ -92,8 +92,8 @@ struct MenuView: View {
                     IconButton(icon: "gearshape.fill", label: "Settings") { m.game?.click(); m.showSettings = true }
                 }.padding(.horizontal, 20)
                 VStack(spacing: -14) {
-                    Text("BARRAGE").font(heavy(62)).italic().foregroundStyle(.white)
-                    Text("BATTALION").font(heavy(50)).italic()
+                    Text("BARRAGE").font(heavy(compact ? 48 : 62)).italic().foregroundStyle(.white)
+                    Text("BATTALION").font(heavy(compact ? 39 : 50)).italic()
                         .foregroundStyle(LinearGradient(colors: [.gold, .amber, Color(hex: 0xF07A10)], startPoint: .top, endPoint: .bottom))
                 }
                 .lineLimit(1).minimumScaleFactor(0.6)
@@ -105,6 +105,7 @@ struct MenuView: View {
                 Spacer()
                 VStack(spacing: 12) {
                     if let run = m.run, let rs = m.runStart { runCard(run, rs) }
+                    if compact { RunSetupView(m: m).transition(.opacity) }
                     HStack(spacing: 8) {
                         Rectangle().fill(.white.opacity(0.3)).frame(height: 1)
                         Text("HARBOR SPAN").font(heavy(13)).tracking(3).foregroundStyle(.white.opacity(0.8)).fixedSize()
@@ -113,7 +114,9 @@ struct MenuView: View {
                     HStack(spacing: 10) {
                         ForEach(Array(m.operations.enumerated()), id: \.element) { k, i in stageCard(i, k) }
                     }
-                    Text(m.runSelected ? "THREE STAGES · ONE BUILD" : m.stages[m.selected].subtitle.uppercased()).font(heavy(12)).tracking(1.5).foregroundStyle(.white.opacity(0.6))
+                    if !compact {
+                        Text(m.runSelected ? "THREE STAGES · ONE BUILD" : m.stages[m.selected].subtitle.uppercased()).font(heavy(12)).tracking(1.5).foregroundStyle(.white.opacity(0.6))
+                    }
                     Button("DEPLOY") { m.game?.deploy() }
                         .buttonStyle(ChunkyButton(size: 30))
                         .scaleEffect(pulse ? 1.03 : 1)
@@ -125,6 +128,8 @@ struct MenuView: View {
         .onAppear { withAnimation(.easeInOut(duration: 0.9).repeatForever()) { pulse = true } }
     }
 
+    var compact: Bool { m.runSelected && m.ladderOpen }
+
     func runCard(_ run: RunDef, _ i: Int) -> some View {
         let sel = m.runSelected
         return Button { m.game?.selectRun() } label: {
@@ -135,7 +140,7 @@ struct MenuView: View {
                 }.frame(width: 40)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(run.name.uppercased()).font(heavy(18)).italic().foregroundStyle(.white)
-                    Text("Pick perks, free allies, choose your route").font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.7))
+                    Text(m.threatCleared > 0 ? "Highest threat cleared: \(m.threatCleared) of \(m.maxThreat)" : "Build a squad over three stages").font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.7))
                 }
                 Spacer(minLength: 0)
                 Text(m.best[i] > 1 ? "\(m.best[i])" : "NEW").font(heavy(12)).foregroundStyle(m.best[i] > 1 ? .white.opacity(0.7) : Color.lime)
@@ -305,8 +310,16 @@ struct PauseView: View {
     var body: some View {
         Panel {
             Outlined(s: "PAUSED", size: 38)
-            if !m.build.isEmpty {
-                ScrollView { BuildList(items: m.build) }.frame(maxHeight: min(230, CGFloat(m.build.count) * 46))
+            if let p = m.activePlan, p.threat > 0 {
+                Text((p.day > 0 ? "DAILY RUN · " : "") + "THREAT \(p.threat)").font(heavy(14)).tracking(2).foregroundStyle(levelHex(p.threat))
+            }
+            if !m.build.isEmpty || !m.activeMods.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if !m.build.isEmpty { BuildList(items: m.build) }
+                        if !m.activeMods.isEmpty { RunModList(mods: m.activeMods, hasTwist: (m.activePlan?.twist ?? 0) > 0) }
+                    }
+                }.frame(maxHeight: min(250, CGFloat(m.build.count) * 46 + CGFloat(m.activeMods.count) * 38))
             }
             Toggles(m: m)
             Button("RESUME") { m.game?.resume() }.buttonStyle(ChunkyButton())
@@ -326,7 +339,7 @@ struct ResultsView: View {
         Panel {
             VStack(spacing: 0) {
                 Outlined(s: r.won ? "VICTORY" : "DEFEAT", size: 40, color: r.won ? .gold : .danger)
-                Text(r.title.uppercased()).font(heavy(13)).tracking(2).foregroundStyle(.white.opacity(0.6))
+                Text(heading.uppercased()).font(heavy(13)).tracking(2).foregroundStyle(.white.opacity(0.6)).lineLimit(1).minimumScaleFactor(0.7)
                 if r.isRun {
                     Text(r.path.joined(separator: "  ›  ")).font(.system(size: 12, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white.opacity(0.5)).multilineTextAlignment(.center).padding(.top, 4)
@@ -349,7 +362,15 @@ struct ResultsView: View {
                 Text(advice).font(.system(size: 15, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.85))
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
-            SquadChart(values: r.stats.timeline, color: r.won ? .sky : .danger).frame(height: 64)
+            if let t = r.opened, let levels = m.run?.threats, levels.indices.contains(t - 1) {
+                VStack(spacing: 2) {
+                    Label("THREAT \(t) UNLOCKED: \(levels[t - 1].name.uppercased())", systemImage: "flame.fill").font(heavy(12)).foregroundStyle(levelHex(t))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                    Text(levels[t - 1].desc).font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.8))
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            SquadChart(values: r.stats.timeline, color: r.won ? .sky : .danger).frame(height: r.opened == nil ? 64 : 48)
             HStack {
                 stat("\(r.survivors)", "SAVED"); stat("\(r.stats.peak)", "PEAK")
                 stat("\(r.stats.kills)", "KILLS")
@@ -362,15 +383,25 @@ struct ResultsView: View {
             }
             if r.won && r.hasNext {
                 Button("NEXT STAGE") { m.game?.start(r.stage + 1) }.buttonStyle(ChunkyButton())
+            } else if let t = r.opened {
+                Button("PLAY THREAT \(t)") { m.game?.replay(nil) }.buttonStyle(ChunkyButton())
+            } else if r.plan != nil {
+                Button(r.won ? "PLAY AGAIN" : "RETRY") { m.game?.replay(r.plan) }.buttonStyle(ChunkyButton())
             } else {
                 Button(r.won ? "PLAY AGAIN" : "RETRY") { m.game?.start(r.retry) }.buttonStyle(ChunkyButton())
             }
             HStack(spacing: 12) {
                 if r.won && r.hasNext { Button("REPLAY") { m.game?.start(r.stage) }.buttonStyle(ChunkyButton(color: .cobalt, text: .white, size: 17)) }
+                if r.opened != nil { Button("REPLAY") { m.game?.replay(r.plan) }.buttonStyle(ChunkyButton(color: .cobalt, text: .white, size: 17)) }
                 Button("MENU") { m.game?.quit() }.buttonStyle(ChunkyButton(color: Color(hex: 0x46536B), text: .white, size: 17))
             }
         }
         .onAppear { withAnimation(.spring(duration: 0.45, bounce: 0.5).delay(0.25)) { shown = true } }
+    }
+    var heading: String {
+        guard let p = r.plan else { return r.title }
+        if p.day > 0 { return "Daily run · Threat \(p.threat)" }
+        return p.threat > 0 ? "\(r.title) · Threat \(p.threat)" : r.title
     }
     var advice: String {
         let s = r.stats

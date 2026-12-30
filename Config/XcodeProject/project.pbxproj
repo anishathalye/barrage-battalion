@@ -23,6 +23,7 @@
 		A0081801B0A29FCF7A1A568F /* MathUtil.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB32C98F140746E72F2C9B39 /* MathUtil.swift */; };
 		BD5205486123B441D880CC47 /* Scene.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32D183AA5B4C0310F2CDACF1 /* Scene.swift */; };
 		C12878432D166D1BD1BDE115 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FFDCDAB6AF3AC481ACF5799 /* App.swift */; };
+		C175EE4ED2185BF4B8E009D4 /* Run.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6030EC2790EB55573C241A0 /* Run.swift */; };
 		C98F90ECD111FCAF1F25C991 /* content.json in Resources */ = {isa = PBXBuildFile; fileRef = 6A9464E2A78E3C4B1BF0D1B8 /* content.json */; };
 		CAB90F2BBCD78BDFCE402249 /* Shaders.msl in Resources */ = {isa = PBXBuildFile; fileRef = E06CD83C077B08153E703B67 /* Shaders.msl */; };
 		CAF3CB552C8E8A96E3905582 /* Renderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93B6E666440F37FED3A5607F /* Renderer.swift */; };
@@ -30,6 +31,7 @@
 		F1ABA9A91AEEDBE8A58F163D /* SceneBuild.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA487DE1206AEBB28EB3B50A /* SceneBuild.swift */; };
 		F51B811250B7E39032201F97 /* Textures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79D2FBDE7B251CA2786DD887 /* Textures.swift */; };
 		FA07373D86DA8BF5A7010485 /* Audio.swift in Sources */ = {isa = PBXBuildFile; fileRef = C473D1E765825516BC1AA2C8 /* Audio.swift */; };
+		FA5D27CE8D547DC6FDFF3C73 /* RunUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 454F70CED1D1C4A499A0E7D6 /* RunUI.swift */; };
 		FC937C35275F90A47AD7FF2F /* Game.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63F69AEAB81565320EAE893F /* Game.swift */; };
 /* End PBXBuildFile section */
 
@@ -42,6 +44,7 @@
 		2D669EE5AD60FEF28BD685BE /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		2FFDCDAB6AF3AC481ACF5799 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		32D183AA5B4C0310F2CDACF1 /* Scene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Scene.swift; sourceTree = "<group>"; };
+		454F70CED1D1C4A499A0E7D6 /* RunUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunUI.swift; sourceTree = "<group>"; };
 		5C9A7C0319DD184F059111EF /* UI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UI.swift; sourceTree = "<group>"; };
 		63F69AEAB81565320EAE893F /* Game.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game.swift; sourceTree = "<group>"; };
 		68A64ECA313DFF618FE9B2D8 /* BarrageBattalion.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = BarrageBattalion.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -60,6 +63,7 @@
 		E06CD83C077B08153E703B67 /* Shaders.msl */ = {isa = PBXFileReference; path = Shaders.msl; sourceTree = "<group>"; };
 		E1B6F03343A059165BBE7862 /* textures.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = textures.bin; sourceTree = "<group>"; };
 		EC80E33330093CDF909E2C0D /* BuildUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildUI.swift; sourceTree = "<group>"; };
+		F6030EC2790EB55573C241A0 /* Run.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Run.swift; sourceTree = "<group>"; };
 		FF8AD99FFBE89EDBDEA8B36F /* Boss.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Boss.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -71,6 +75,7 @@
 				042621D9395A8AA54FFD2D41 /* Bot.swift */,
 				86D445FBD234825B7B0D81A8 /* Build.swift */,
 				218610CA3FE725BD23BA6715 /* Content.swift */,
+				F6030EC2790EB55573C241A0 /* Run.swift */,
 				87718560F2BE5501522D317D /* Simulation.swift */,
 				8D713806ACD1EA99CF521BB6 /* State.swift */,
 			);
@@ -147,6 +152,7 @@
 				C473D1E765825516BC1AA2C8 /* Audio.swift */,
 				EC80E33330093CDF909E2C0D /* BuildUI.swift */,
 				63F69AEAB81565320EAE893F /* Game.swift */,
+				454F70CED1D1C4A499A0E7D6 /* RunUI.swift */,
 				5C9A7C0319DD184F059111EF /* UI.swift */,
 				6568AFBD46C5FF95F34FEE7F /* Render */,
 			);
@@ -257,6 +263,8 @@
 				09B8E3E5B0562CB340BBB047 /* GlyphAtlas.swift in Sources */,
 				A0081801B0A29FCF7A1A568F /* MathUtil.swift in Sources */,
 				CAF3CB552C8E8A96E3905582 /* Renderer.swift in Sources */,
+				C175EE4ED2185BF4B8E009D4 /* Run.swift in Sources */,
+				FA5D27CE8D547DC6FDFF3C73 /* RunUI.swift in Sources */,
 				BD5205486123B441D880CC47 /* Scene.swift in Sources */,
 				F1ABA9A91AEEDBE8A58F163D /* SceneBuild.swift in Sources */,
 				82D8D42F09EDC279748C961C /* Simulation.swift in Sources */,

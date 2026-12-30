@@ -91,6 +91,7 @@ extension ChoiceRow {
         if row.contains(where: { $0.route >= 0 }) { title = "CHOOSE YOUR ROUTE" }
         else if row.contains(where: { $0.sacrifice > 0 }) { title = "MAKE A TRADE?" }
         else if sim.exiting { title = "SPOILS OF WAR" }
+        else if Set(row.map { BuildItem(c, $0.reward)?.kindName ?? "" }).count > 1 { title = "CHOOSE A REWARD" }
         else { title = "CHOOSE " + (first?.kind == .attachment ? "AN ATTACHMENT" : "A " + (first?.kindName ?? "REWARD")) }
         cards = row.map { g in
             if g.route >= 0 {
@@ -116,7 +117,11 @@ extension ChoiceRow {
             }
             if let r = g.reward {
                 var name = "Supplies", desc = "A boost for the rest of the run.", icon = "shippingbox.fill"
-                if let d = r.damage { name = "+\(Int((d * 100).rounded()))% Damage"; desc = "Every shot hits harder for the rest of the run."; icon = "scope" }
+                if let d = r.damage, let f = r.fireRate {
+                    name = "Overdrive"; icon = "scope"
+                    desc = "+\(Int((d * 100).rounded()))% damage and +\(Int((f * 100).rounded()))% fire rate for the rest of the run."
+                }
+                else if let d = r.damage { name = "+\(Int((d * 100).rounded()))% Damage"; desc = "Every shot hits harder for the rest of the run."; icon = "scope" }
                 else if let d = r.fireRate { name = "+\(Int((d * 100).rounded()))% Fire Rate"; desc = "Every soldier fires faster for the rest of the run."; icon = "gauge.with.dots.needle.100percent" }
                 else if let t = r.troops { name = "+\(t) Soldiers"; desc = "Reinforcements join your squad."; icon = "person.2.fill" }
                 else if let w = r.weapon.flatMap({ c.weaponIndex($0) }) { name = c.weapons[w].name; desc = "New weapons for the whole squad."; icon = "scope" }

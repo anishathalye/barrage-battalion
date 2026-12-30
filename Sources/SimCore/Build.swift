@@ -14,6 +14,7 @@ public struct Loadout: Equatable {
     public var score = 0
     public var stats = Stats()
     public var path: [Int] = []
+    public var runSeed: UInt64?
 
     public init(count: Int, weapon: Int) { self.count = count; self.weapon = weapon }
 
@@ -51,6 +52,7 @@ extension Simulation {
         l.score = carriedScore + score
         l.stats = totalStats
         l.path = path
+        l.runSeed = runSeed
         return l
     }
 
@@ -198,6 +200,11 @@ extension Simulation {
             let ids = content.attachmentDefs.map { $0.id }
             let dup = content.attachmentIndex(a).map { attachments.contains($0) } ?? true
             r.attachment = dup ? draw(ids, owned: attachments) : a
+            // The first draw in a row leans toward a combo half the time, so combos stay within reach.
+            if dup, !taken.contains(where: { ids.contains($0) }), offerRNG.unit() < 0.5 {
+                let combos = ids.indices.filter { !attachments.contains($0) && synergy(RewardDef(attachment: ids[$0])) != nil }
+                if !combos.isEmpty { r.attachment = ids[combos[offerRNG.int(combos.count)]] }
+            }
             if let x = r.attachment { taken.append(x) } else { fallback() }
         }
         if let p = r.perk {
@@ -244,7 +251,7 @@ extension Simulation {
             spawnGates(defs, z: z, drift: 0)
             z += 34
         }
-        let next = (route.next ?? []).compactMap { content.stageIndex($0) }
+        let next = forkOptions((route.next ?? []).compactMap { content.stageIndex($0) })
         guard !next.isEmpty else { return }
         let w = rules.roadHalfWidth * 2 / Float(next.count)
         spawnGates(next.indices.map { GateDef(x: -rules.roadHalfWidth + w * (Float($0) + 0.5), width: w - 0.3) }, z: z, drift: 0)
@@ -299,7 +306,8 @@ extension Simulation {
     // MARK: Damage modifiers
 
     var buildDamage: Float {
-        var m: Float = 1 + mods.impact
+        var m: Float = (1 + mods.impact) * runDamage
+        if tick < vengeanceUntil { m *= 1 + mods.p(.vengeance) }
         if mods.has(.lastStand) && Float(count) < (mods.threshold[.lastStand] ?? 20) { m *= mods.p(.lastStand) }
         return m
     }
@@ -308,8 +316,15 @@ extension Simulation {
         mods.has(.frenzy) ? rateMult * (1 + min(mods.threshold[.frenzy] ?? 0.4, Float(streak) * mods.p(.frenzy))) : rateMult
     }
 
-    var blastScale: Float { 1 + mods.p(.demolitions) }
-    var reactionScale: Float { 1 + mods.p(.catalyst) }
+    var blastScale: Float { (1 + mods.p(.demolitions)) * runBlast }
+    var reactionScale: Float { (1 + mods.p(.catalyst)) * runReaction }
+
+    func provoke() {
+        guard mods.has(.vengeance) else { return }
+        // Announce it only after a lull, so steady chip damage does not flood the screen.
+        if tick >= vengeanceUntil + ticks(4) || vengeanceUntil == 0 { trigger(.vengeance) }
+        vengeanceUntil = tick + ticks(mods.threshold[.vengeance] ?? 4)
+    }
 
     /// Armor soaks combat losses first. Returns what gets through.
     func soak(_ n: Int, at p: (Float, Float)?) -> Int {
@@ -411,7 +426,7 @@ extension Simulation {
         let def = content.bosses[b.def]
         var d = dmg * (1 + mods.p(.giantSlayer))
         if let wr = def.weakRadius, abs(x - (b.x + b.weakX)) < wr {
-            d *= def.weakMultiplier ?? 1.5
+            d *= (def.weakMultiplier ?? 1.5) * (1 + mods.p(.marksman))
             b.weakLastHit = tick
             stats.weakDamage += d
         }
@@ -477,7 +492,7 @@ extension Simulation {
             }
             s.cooldown -= dt
             if s.cooldown <= 0 && !exiting {
-                let power = max(d.minDPS, dps * d.share) / d.fireRate
+                let power = max(d.minDPS, dps * d.share) / d.fireRate * (1 + mods.p(.commander)) * runSupport
                 if fireSupport(s, d, power) { s.cooldown = 1 / d.fireRate; s.fire = 0.12 } else { s.cooldown = 0.1 }
             }
             supports[i] = s

@@ -53,22 +53,25 @@ public struct Content: Codable {
                 if let p = r.perk { try check(p == "*" || perkIndex(p) != nil, "\(s.id): unknown perk \(p)") }
                 if let u = r.support { try check(u == "*" || supportIndex(u) != nil, "\(s.id): unknown support \(u)") }
             }
-            var last: Float = -1
-            for e in s.events {
-                try check(e.at >= last, "\(s.id): events out of order at \(e.at)")
-                last = e.at
-                switch e.kind {
-                case .gates:
-                    try check(!(e.gates ?? []).isEmpty, "\(s.id): empty gate row at \(e.at)")
-                    for g in e.gates ?? [] { try checkReward(g.reward) }
-                case .barrel:
-                    try check(e.hp != nil, "\(s.id): barrel without hp at \(e.at)")
-                    try checkReward(e.reward)
-                case .strike: try check(e.width != nil, "\(s.id): strike without width at \(e.at)")
-                case .horde:
-                    try check(enemyIndex(e.enemy ?? "") != nil && (e.count ?? 0) > 0, "\(s.id): bad horde at \(e.at)")
-                case .boss: try check(bossIndex(e.boss ?? "") != nil, "\(s.id): unknown boss at \(e.at)")
-                }
+            for r in s.route?.spoils ?? [] { try checkReward(r) }
+            for layout in [s.events] + (s.variants ?? []) {
+                var last: Float = -1
+                for e in layout {
+                    try check(e.at >= last, "\(s.id): events out of order at \(e.at)")
+                    last = e.at
+                    switch e.kind {
+                    case .gates:
+                        try check(!(e.gates ?? []).isEmpty, "\(s.id): empty gate row at \(e.at)")
+                        for g in e.gates ?? [] { try checkReward(g.reward) }
+                    case .barrel:
+                        try check(e.hp != nil, "\(s.id): barrel without hp at \(e.at)")
+                        try checkReward(e.reward)
+                    case .strike: try check(e.width != nil, "\(s.id): strike without width at \(e.at)")
+                    case .horde:
+                        try check(enemyIndex(e.enemy ?? "") != nil && (e.count ?? 0) > 0, "\(s.id): bad horde at \(e.at)")
+                    case .boss: try check(bossIndex(e.boss ?? "") != nil, "\(s.id): unknown boss at \(e.at)")
+                    }
+            }
             }
         }
         if let r = run { try check(stageIndex(r.start) != nil, "run: unknown start \(r.start)") }
@@ -236,6 +239,10 @@ public struct StageDef: Codable {
     /// Present on stages that belong to a run.
     public var route: RouteDef?
     public var look: Int?
+    /// Alternative layouts. A run's seed picks one of these or `events`.
+    public var variants: [[StageEvent]]?
+
+    public var layoutCount: Int { 1 + (variants?.count ?? 0) }
 
     public var length: Float { events.last?.at ?? 1 }
 }
@@ -322,6 +329,7 @@ public struct ReactionRules: Codable {
 public enum PerkKind: String, Codable {
     case countermand, lastStand, reserves, recruiter, salvage, banker, sidestep, frenzy
     case demolitions, catalyst, bloodPact, rally, giantSlayer, bulwark
+    case commander, marksman, medic, overwatch, scavenger, vengeance
 }
 
 public struct PerkDef: Codable {
@@ -375,4 +383,45 @@ public struct RunDef: Codable {
     public var start: String
     public var length: Int
     public var par: Int
+    /// Stacking difficulty steps. Threat level N applies the first N.
+    public var threats: [RunMod]?
+    /// Run-wide twists. The first is the neutral one.
+    public var twists: [RunMod]?
+    /// Extra score per threat level.
+    public var threatScore: Float?
+    /// Threat level of the daily run.
+    public var dailyThreat: Int?
+    /// Set by `Content.forRun`: the combined modifiers in effect.
+    public var active: RunMod?
+    public var level: Int?
+    public var twist: Int?
+}
+
+/// A change to the rules of one run. Every number is a multiplier unless noted.
+public struct RunMod: Codable {
+    public var name: String
+    public var desc: String
+    public var hordeHP: Float?
+    public var bite: Float?
+    public var speed: Float?
+    public var crowd: Float?
+    public var bossHP: Float?
+    public var escortBite: Float?
+    public var recover: Float?
+    public var expose: Float?
+    public var warn: Float?
+    public var loss: Float?
+    /// Recruits from gates and barrels.
+    public var recruits: Float?
+    /// Recruits from gates only.
+    public var gates: Float?
+    public var barrelHP: Float?
+    public var blast: Float?
+    public var reaction: Float?
+    public var support: Float?
+    public var damage: Float?
+    public var dodge: Float?
+    /// Absolute limits.
+    public var maxChoices: Int?
+    public var maxAttachments: Int?
 }

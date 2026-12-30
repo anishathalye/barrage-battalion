@@ -21,6 +21,9 @@ struct RunResult {
     var retry = 0
     var items: [BuildItem] = []
     var path: [String] = []
+    var plan: RunPlan?
+    /// Threat level this win opened.
+    var opened: Int?
 }
 
 struct Banner: Equatable { var title: String; var sub: String; var danger: Bool; var id: Int }
@@ -53,7 +56,16 @@ final class GameModel: ObservableObject {
     @Published var haptics = true { didSet { save() } }
     var stages: [StageDef] = []
     weak var game: Game?
-    private let d = UserDefaults.standard
+    let d = UserDefaults.standard
+    @Published var plan = RunPlan()
+    @Published var threat = 0
+    @Published var threatOpen = 0
+    @Published var activeMods: [RunMod] = []
+    @Published var activePlan: RunPlan?
+    var daily = false
+    var runsPlayed = 0
+    var threatCleared = -1
+    var debugUnlock = false
 
     func load(_ c: Content) {
         stages = c.stages
@@ -65,6 +77,7 @@ final class GameModel: ObservableObject {
         sfx = d.object(forKey: "sfx") as? Bool ?? true
         music = d.object(forKey: "music") as? Bool ?? true
         haptics = d.object(forKey: "haptics") as? Bool ?? true
+        loadLadder()
         selected = operations[min(operations.count - 1, unlocked)]
         // The run is the headline mode once the player has finished the first operation.
         runSelected = runStart != nil && (d.object(forKey: "runSelected") as? Bool ?? (best[operations[0]] > 0))
@@ -121,6 +134,8 @@ final class Game: NSObject, MTKViewDelegate {
     private var botRoute: Int?
     private var botFavs: [String] = []
     private var testKit: [String] = []
+    private var nextSeed = UInt64.random(in: 2...UInt64(UInt32.max))
+    private var testPlan: RunPlan?
 
     init(view: MTKView, model: GameModel) {
         content = try! Content.load(from: Bundle.main.url(forResource: "content", withExtension: "json")!)
@@ -142,7 +157,7 @@ final class Game: NSObject, MTKViewDelegate {
     }
 
     /// Launch options for testing: -stage N -bot expert -skip SECONDS -speed X -fps -unlock
-    /// -route 0|1 -fav id,id -kit id,id -events
+    /// -route 0|1 -fav id,id -kit id,id -events -seed N -threat N -twist N -daily
     private func parseArgs() {
         let a = UserDefaults.standard
         logFPS = CommandLine.arguments.contains("-fps")
@@ -150,11 +165,27 @@ final class Game: NSObject, MTKViewDelegate {
         botRoute = a.string(forKey: "route").flatMap { Int($0) }
         botFavs = (a.string(forKey: "fav") ?? "").split(separator: ",").map(String.init)
         testKit = (a.string(forKey: "kit") ?? "").split(separator: ",").map(String.init)
-        if CommandLine.arguments.contains("-unlock") { for i in model.best.indices where model.best[i] == 0 { model.best[i] = 1 } }
+        if CommandLine.arguments.contains("-unlock") {
+            for i in model.best.indices where model.best[i] == 0 { model.best[i] = 1 }
+            model.debugUnlock = true
+            model.threatOpen = model.maxThreat
+        }
+        if let s = a.string(forKey: "seed").flatMap({ UInt64($0) }) { nextSeed = s }
+        if a.object(forKey: "threat") != nil { model.threat = max(0, min(model.maxThreat, a.integer(forKey: "threat"))); model.threatOpen = max(model.threatOpen, model.threat) }
+        if CommandLine.arguments.contains("-daily") { model.daily = true }
+        if CommandLine.arguments.contains("-unlock") || a.object(forKey: "threat") != nil || model.daily { model.runSelected = model.runStart != nil }
+        replan()
         if a.float(forKey: "speed") > 0 { speedup = a.float(forKey: "speed") }
         let st = a.integer(forKey: "stage")
         guard st > 0 else { return }
         autoplay = a.string(forKey: "bot").flatMap { BotSkill(rawValue: $0) }
+        if a.object(forKey: "seed") != nil || a.object(forKey: "threat") != nil || a.object(forKey: "twist") != nil || model.daily {
+            var p = model.plan
+            if p.day == 0 { p.seed = a.object(forKey: "seed") != nil ? nextSeed : guidedSeed; p.threat = model.threat; p.twist = content.twist(for: p.seed) }
+            if a.object(forKey: "twist") != nil { p.twist = a.integer(forKey: "twist") }
+            testPlan = p
+            model.debugUnlock = true
+        }
         start(min(st, content.stages.count) - 1)
         let skip = a.float(forKey: "skip")
         if skip > 0 {
@@ -173,7 +204,8 @@ final class Game: NSObject, MTKViewDelegate {
             scene.reset(sim)
             scene.zoom = scene.targetZoom
             let (p, t) = scene.camTarget(); scene.camPos = p; scene.camAt = t
-            if sim.inBossFight, let bs = sim.boss { model.bossName = content.bosses[bs.def].name }
+            if sim.gates.contains(where: { $0.slide != 0 && !$0.used && $0.z - sim.squadZ < 34 }) { showHint("slide", "Follow the sliding gate to catch it") }
+        if sim.inBossFight, let bs = sim.boss { model.bossName = content.bosses[bs.def].name }
             model.banner = nil
         }
     }
@@ -198,8 +230,10 @@ final class Game: NSObject, MTKViewDelegate {
 
     func toMenu() {
         autoplay = nil
+        testPlan = nil
         model.screen = .menu
         clearHUD()
+        replan()
         startAttract()
     }
 
@@ -234,12 +268,41 @@ final class Game: NSObject, MTKViewDelegate {
         startAttract()
     }
 
-    func deploy() { start(model.runSelected ? (model.runStart ?? model.selected) : model.selected) }
-    func restart() { start(runRoot) }
+    func deploy() { replan(); start(model.runSelected ? (model.runStart ?? model.selected) : model.selected) }
+    /// Restarting from the pause screen replays the same road.
+    func restart() { start(runRoot, plan: model.activePlan) }
+
+    func replay(_ p: RunPlan?) {
+        if let p = p, p.day == 0, p.threat != model.threat { model.threat = p.threat; model.saveLadder() }
+        replan()
+        start(runRoot)
+    }
+
+    private func replan() {
+        if model.daily && model.ladderOpen {
+            let day = RunPlan.today(), s = content.dailySeed(day)
+            model.plan = RunPlan(seed: s, threat: content.dailyThreat, twist: content.twist(for: s), day: day)
+        } else if model.guided && model.threat == 0 {
+            model.plan = RunPlan()
+        } else {
+            model.plan = RunPlan(seed: nextSeed, threat: model.threat, twist: content.twist(for: nextSeed))
+        }
+    }
+
+    func setThreat(_ t: Int) {
+        let t = max(0, min(model.threatOpen, t))
+        guard t != model.threat else { return }
+        click()
+        model.threat = t
+        model.saveLadder()
+        replan()
+    }
+
+    func toggleDaily() { click(); model.daily.toggle(); replan() }
 
     func click() { audio.play("click", vol: 0.5); haptics.tap(0.5) }
 
-    func start(_ i: Int) {
+    func start(_ i: Int, plan again: RunPlan? = nil) {
         runRoot = i
         if content.stages[i].route == nil { model.selected = i; model.runSelected = false } else { model.runSelected = true }
         seed += 1
@@ -252,7 +315,18 @@ final class Game: NSObject, MTKViewDelegate {
             l.supports = testKit.compactMap { content.supportIndex($0) }
             kit = l
         }
-        sim = Simulation(content: content, stage: i, seed: autoplay == nil ? seed &+ UInt64(Date().timeIntervalSince1970) : 1, loadout: kit)
+        if content.stages[i].route != nil {
+            let p = again ?? testPlan ?? (autoplay == nil ? model.plan : RunPlan())
+            model.activePlan = p
+            model.activeMods = content.runMods(threat: p.threat, twist: p.twist)
+            sim = Simulation(content: content.forRun(threat: p.threat, twist: p.twist), stage: i, seed: p.seed, loadout: kit)
+            if p.seed == nextSeed { nextSeed = UInt64.random(in: 2...UInt64(UInt32.max)) }
+            replan()
+            log("run seed \(p.seed) threat \(p.threat) twist \(p.twist)")
+        } else {
+            model.activePlan = nil; model.activeMods = []
+            sim = Simulation(content: content, stage: i, seed: autoplay == nil ? seed &+ UInt64(Date().timeIntervalSince1970) : 1, loadout: kit)
+        }
         bot = autoplay.map { makeBot($0, seed: 1) }
         scene.menuMode = false
         shownHints.removeAll()
@@ -260,9 +334,11 @@ final class Game: NSObject, MTKViewDelegate {
         model.screen = .playing
         audio.play("start", vol: 0.6)
         haptics.hit()
-        let sub = sim.isRun ? "\((content.run?.name ?? "Run").uppercased()) · \(model.runStep ?? "")" : "STAGE \((model.operations.firstIndex(of: i) ?? i) + 1) · HARBOR SPAN"
+        var sub = sim.isRun ? "\((content.run?.name ?? "Run").uppercased()) · \(model.runStep ?? "")" : "STAGE \((model.operations.firstIndex(of: i) ?? i) + 1) · HARBOR SPAN"
+        if let p = model.activePlan, p.threat > 0 || p.day > 0 { sub = (p.day > 0 ? "DAILY RUN · " : "") + "THREAT \(p.threat)" }
         showBanner(sim.stage.name.uppercased(), sub, danger: false, time: 2.2)
-        if let h = sim.stage.hint { showHint("start", h, 4.5) }
+        if let t = sim.twist { showHint("start", "\(t.name): \(t.desc)", 5) }
+        else if let h = sim.stage.hint, !sim.isRun || sim.runSeed == guidedSeed { showHint("start", h, 4.5) }
         UIApplication.shared.isIdleTimerDisabled = true
     }
 
@@ -452,16 +528,24 @@ final class Game: NSObject, MTKViewDelegate {
         let won = sim.outcome == .won
         let run = sim.isRun
         let i = run ? (model.runStart ?? sim.stageIndex) : sim.stageIndex
-        let prev = model.best[i]
+        let plan = run ? model.activePlan : nil
+        let day = plan?.day ?? 0
+        let prev = day > 0 ? model.dailyBest(day) : model.best[i]
         let score = run ? sim.carriedScore + sim.score : sim.score
         let grade = run ? sim.runGrade : sim.grade
-        let nb = won && autoplay == nil ? model.record(i, score: score, grade: grade) : false
+        var nb = won && autoplay == nil && day == 0 ? model.record(i, score: score, grade: grade) : false
+        var opened: Int?
+        if let p = plan, autoplay == nil || testPlan != nil {
+            if day > 0 { nb = won && score > prev }
+            opened = model.finishRun(p, won: won, score: score)
+            replan()
+        }
         let next = !run && model.operations.contains(i + 1)
         clearHUD()
         model.result = RunResult(won: won, stage: sim.stageIndex, grade: grade, score: score, best: max(prev, won ? score : 0),
                                  newBest: nb && prev > 0, survivors: sim.count, stats: run ? sim.totalStats : sim.stats, progress: sim.progress,
                                  hasNext: next, title: run ? (content.run?.name ?? sim.stage.name) : sim.stage.name, isRun: run,
-                                 retry: run ? runRoot : i, items: BuildItem.all(sim), path: run ? sim.path.map { content.stages[$0].name } : [])
+                                 retry: run ? runRoot : i, items: BuildItem.all(sim), path: run ? sim.path.map { content.stages[$0].name } : [], plan: plan, opened: opened)
         model.screen = .results
         audio.music(0.4, 0.15, 0)
     }

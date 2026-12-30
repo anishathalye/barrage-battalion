@@ -63,6 +63,11 @@ public final class Simulation {
     /// How far the formation reaches left and right of its centre, support units included.
     public internal(set) var reachL: Float = 0.4
     public internal(set) var reachR: Float = 0.4
+    /// The seed of the whole run, and which layout of this stage it chose.
+    public let runSeed: UInt64
+    public let layoutIndex: Int
+    var vengeanceUntil = 0
+    let runDamage, runBlast, runReaction, runSupport: Float
     var mods = BuildMods()
     var offerRNG: RNG
     var countermandUsed = false
@@ -88,8 +93,18 @@ public final class Simulation {
         self.content = content
         rules = content.rules
         stageIndex = stage
-        self.stage = content.stages[stage]
+        let rs = loadout?.runSeed ?? seed
+        runSeed = rs
+        var st = content.stages[stage]
+        layoutIndex = Simulation.layout(of: st, index: stage, seed: rs)
+        if layoutIndex > 0, let v = st.variants { st.events = v[layoutIndex - 1] }
+        st.variants = nil
+        self.stage = st
+        let rm = st.route == nil ? nil : content.run?.active
+        runDamage = rm?.damage ?? 1; runBlast = rm?.blast ?? 1; runReaction = rm?.reaction ?? 1; runSupport = rm?.support ?? 1
         dt = 1 / Float(content.rules.tickRate)
+        // Later stages of a run follow the run's seed, so one seed replays the same run.
+        let seed = loadout?.runSeed.map { $0 &* 1_000_003 &+ UInt64(stage) } ?? seed
         rng = RNG(seed: seed)
         offerRNG = RNG(seed: seed &* 7919 &+ UInt64(stage) &* 104729)
         count = self.stage.startSquad
@@ -158,6 +173,7 @@ public final class Simulation {
             if done {
                 outcome = .won
                 if let m = stage.route?.scoreMult { score = Int(Float(score) * m) }
+                if threatLevel > 0 { score = Int(Float(score) * threatScore) }
                 score += survivorScore
                 stats.timeline.append(count)
                 emit(.won)
@@ -174,7 +190,7 @@ public final class Simulation {
         for s in supports { gear *= 1 + content.supportDefs[s.def].share }
         // Each hard route taken on the way raises the worth of the survivors.
         for p in path { gear *= 1 + ((content.stages[p].route?.scoreMult ?? 1) - 1) * 0.4 }
-        return Int(Float(count * rules.scorePerSoldier) * gear)
+        return Int(Float(count * rules.scorePerSoldier) * gear * threatScore)
     }
 
     public var grade: String {
@@ -390,6 +406,7 @@ public final class Simulation {
         case .gate: stats.lostToGates += n
         case .slam, .crush: stats.lostToBoss += n
         }
+        if cause != .gate && cause != .sacrifice { provoke() }
         count -= n
         let want = min(count, rules.maxBodies)
         var removed = 0
@@ -447,6 +464,11 @@ public final class Simulation {
                         armHP: (def.armHP ?? 0) * s, armMaxHP: (def.armHP ?? 0) * s, phase: 0, mode: .approach,
                         modeStart: tick, modeEnd: tick, attackIndex: 0, current: nil, lastHit: -100,
                         armLastHit: -100, crush: 0, hpScale: s, squadScale: (e.squad ?? 100) / 100)
+            if isRun && runSeed != guidedSeed {
+                // Each run meets the boss at a different point in its attack pattern.
+                var r = Simulation.layoutRNG(runSeed, stageIndex, 3)
+                boss?.attackIndex = r.int(max(1, def.phases[0].attacks.count))
+            }
         }
     }
 
@@ -609,6 +631,7 @@ public final class Simulation {
         score += rules.scorePerBarrel
         emit(.barrelBroken(barrel: b))
         grant(b.reward, x: b.x, z: b.z)
+        if b.style != .bomb && mods.has(.scavenger) { addSoldiers(max(1, Int((Float(count) * mods.p(.scavenger)).rounded()))) }
         if b.group != 0 {
             for j in barrels.indices where barrels[j].alive && barrels[j].group == b.group {
                 barrels[j].alive = false
@@ -1024,6 +1047,9 @@ public final class Simulation {
                         continue
                     }
                     if let fb = rules.focusBonus, !inBossFight, abs(enemies[idx].x - squadX) < 1.6 { p.damage *= 1 + fb }
+                    if mods.has(.overwatch) && !inBossFight && hitZ - squadZ > (mods.threshold[.overwatch] ?? 10) {
+                        p.damage *= 1 + mods.p(.overwatch)
+                    }
                     let over = p.damage - enemies[idx].hp
                     if attachments.isEmpty { damageEnemy(idx, p.damage, knock: w.knockback) } else { squadHit(idx, p.damage, w) }
                     if inBossFight {
@@ -1053,7 +1079,8 @@ public final class Simulation {
             } else if p.z - p.startZ >= p.range {
                 p.alive = false
                 if rocket {
-                    let fb = !inBossFight && abs(p.x - squadX) < 1.6 ? 1 + (rules.focusBonus ?? 0) : 1
+                    var fb = !inBossFight && abs(p.x - squadX) < 1.6 ? 1 + (rules.focusBonus ?? 0) : 1
+                    if mods.has(.overwatch) && !inBossFight && p.z - squadZ > (mods.threshold[.overwatch] ?? 10) { fb *= 1 + mods.p(.overwatch) }
                     pendingBlasts.append((p.x, p.z, w.splash * blastScale, p.damage * blastScale * fb, false))
                 }
             }

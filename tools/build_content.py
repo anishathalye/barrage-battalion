@@ -4,7 +4,7 @@
 The game and the harness read only the JSON. This script is a convenience for
 laying out the handcrafted stages; edit either, but rerunning it overwrites the JSON.
 """
-import json, os
+import json, os, random
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -391,6 +391,12 @@ perks = [
     perk("rally", "rally", "Rally", "megaphone.fill", "Every 150 kills recruits 5% more soldiers.", 0.05, 0.25, threshold=150),
     perk("giantslayer", "giantSlayer", "Giant Slayer", "scope", "+35% damage to bosses.", 0.35, 0.25),
     perk("bulwark", "bulwark", "Bulwark", "shield.fill", "Lose 30% fewer soldiers to the horde.", 0.3, 0.25),
+    perk("commander", "commander", "Field Command", "star.circle.fill", "Support units deal 60% more damage.", 0.6, 0.22),
+    perk("marksman", "marksman", "Marksman", "eye.fill", "Boss weak points take 50% more damage.", 0.5, 0.2),
+    perk("medic", "medic", "Field Medic", "cross.case.fill", "When a boss falls, 40% of the soldiers lost in that stage return.", 0.4, 0.22),
+    perk("overwatch", "overwatch", "Overwatch", "binoculars.fill", "+25% damage to enemies more than 10 m away.", 0.25, 0.25, threshold=10),
+    perk("scavenger", "scavenger", "Scavenger", "shippingbox.and.arrow.backward.fill", "Each barrel you break recruits 3% more soldiers.", 0.03, 0.2),
+    perk("vengeance", "vengeance", "Vengeance", "bolt.heart.fill", "+50% damage for 4 seconds after losing soldiers in combat.", 0.5, 0.2, threshold=4),
 ]
 
 supports = [
@@ -615,11 +621,342 @@ def run3b(n, m):
 
 N2, M2 = int(env("N2", 70)), env("M2", 2.6)
 N3, M3 = int(env("N3", 180)), env("M3", 3.6)
+# ---- Generated layouts. Each run stage carries several alternatives to its handcrafted
+# road. A layout follows a skeleton of slots, and a seeded generator fills each slot from
+# that route's own menu. Slots between two build picks are shuffled. Growth is steered
+# toward a target, so every layout of a route ends with a comparable squad.
+#
+# Slots: G gates, F fight, f light fight, H mortar strikes, L loot, B wall of barrels,
+#        A attachments, P perks, C mixed pick, S sacrifice, U support unit, W weapon.
+
+
+def grow(s, rng, target, kinds, hard):
+    g = max(0.1, target / s.n - 1)
+    kind = rng.choice(kinds)
+    bad = -round(rng.uniform(0.15, 0.3), 2) if hard else round(g * 0.45, 3)
+    if kind == "pick":
+        s.pick(round(g * 1.05, 3), bad)
+    elif kind == "mult":
+        s.pick(X(round(1 + max(0.1, g), 2)), X(0.5) if hard else round(g * 0.45, 3))
+    elif kind == "risk":
+        s.risk(round(g * 0.5, 3), round(rng.uniform(0.3, 0.45), 2), round(g * 1.6, 3), 1.9 if hard else 1.7)
+    elif kind == "trio":
+        s.trio(round(g * 0.6, 3), 0.45, round(g * 1.7, 3), -0.25, 1.9)
+    elif kind == "double":
+        # Both gates start red. The deeper one pays more.
+        s.go()
+        side = s.flip()
+        s.gates(s.deep(side * R, -0.5, round(g * 1.7, 3), 1.9), s.deep(-side * R, -0.2, round(g * 1.1, 3), 1.3))
+    elif kind == "center":
+        s.go()
+        pen = -s.amt(0.25)
+        s.gates(add(-3.7, pen, w=3.5), mult(0, round(1 + max(0.1, g), 2), w=3.5), add(3.7, pen, w=3.5))
+    elif kind == "drift":
+        # A single multiplier gate slides across the road. Miss it and gain nothing.
+        s.go()
+        s.gates(dict(x=0, width=3.4, mult=round(1 + max(0.15, g * 1.2), 2), slide=3.4, slideSpeed=round(rng.uniform(1.0, 1.5), 2)))
+    else:
+        raise ValueError(kind)
+
+
+def pincer(s, n, secs, threat):
+    """Sprinters down both rails ahead of a packed centre."""
+    s.go(22)
+    k = max(10, n // 10)
+    s.horde(k, 0.3, "sprinter", x=-3.4, w=3.4, depth=3, threat=0.25)
+    s.horde(k, 0.3, "sprinter", x=3.4, w=3.4, depth=3, threat=0.25)
+    s.horde(int(n * 0.7), secs * 0.85, w=6.0, dz=10, threat=threat * 1.3)
+    s.z += 10 + max(3, n * 0.7 / (6 * DENSITY))
+
+
+def powder(s, n, secs, threat):
+    """A line of bloaters screens the horde behind it."""
+    s.go(22)
+    s.bloat(3, 0.45, w=8)
+    s.horde(int(n * 0.8), secs * 0.8, w=10, dz=5, threat=threat)
+    s.z += 5 + max(3, n * 0.8 / (10 * DENSITY))
+
+
+def shelled(s, n, secs, threat):
+    """A horde arriving under mortar fire."""
+    s.surge(n, secs * 0.9, threat=threat * 0.9)
+    s.ev(-8, kind="strike", width=4.0, loss=0.5, warn=1.5)
+
+
+def stampede(s, n, secs, threat):
+    """Three waves of sprinters."""
+    s.go(22)
+    side = s.flip()
+    k = max(12, n // 7)
+    for i, x in enumerate((side * 3, -side * 3, 0)):
+        s.horde(k, secs * 0.24, "sprinter", x=x, w=4.2 if x else 9, dz=i * 9, depth=3.5, threat=0.45 * threat)
+    s.z += 22
+
+
+def fight(s, rng, spec, light=False):
+    kind = rng.choice(spec["fights"])
+    n = int(spec["crowd"] * rng.uniform(0.85, 1.15) * min(1.2, 0.6 + s.z / 500))
+    secs = spec["secs"] * rng.uniform(0.92, 1.08) * env("GEN_S", 0.9)
+    th = spec["threat"] * env("GEN_T", 0.9)
+    if light:
+        n, secs, th = int(n * 0.6), secs * 0.8, th * 0.7
+    bl = max(1, n // 90)
+    if kind == "surge":
+        s.surge(n, secs, threat=th)
+    elif kind == "heavy":
+        s.surge(n, secs, bloaters=bl, threat=th)
+    elif kind == "mixed":
+        s.surge(n, secs * 0.9, sprinters=max(10, n // 12), threat=th * 0.9)
+    elif kind == "bombs":
+        s.surge(n, secs * 0.9, bloaters=max(1, bl - 1), bombs=rng.choice((1, 2)), threat=th * 0.9)
+    elif kind == "flank":
+        s.flank(max(16, n // 7), secs * 0.5)
+    elif kind == "pincer":
+        pincer(s, n, secs, th)
+    elif kind == "powder":
+        powder(s, n, secs, th)
+    elif kind == "shelled":
+        shelled(s, n, secs, th)
+    elif kind == "stampede":
+        stampede(s, n, secs, th)
+    else:
+        raise ValueError(kind)
+
+
+def hazard(s, rng, spec):
+    side = rng.choice((-2.75, 2.75))
+    kind = rng.choice(spec["strikes"])
+    pats = {"one": [None], "two": [None, None], "sides": [side, -side], "three": [None, side, -side],
+            "zigzag": [side, -side, side], "mixed": [side, None]}
+    xs = pats[kind]
+    s.strike(*xs, width=4.0 if all(x is None for x in xs) else 5.0, gap=14 if len(xs) < 3 else 12, dz=16)
+    s.z += 2
+
+
+def boost(rng, v=0.15):
+    return D(v) if rng.random() < 0.5 else F(v)
+
+
+def loot(s, rng, spec):
+    t = spec["t"]
+    kind = rng.choice(spec.get("loot", ["split", "pair", "loot", "convoy"]))
+    if kind == "split":
+        rw = [T(t), T(t), boost(rng)]
+        rng.shuffle(rw)
+        s.split(rw, int(spec["crowd"] * 0.55), 1.4)
+    elif kind == "pair":
+        s.pair(T(t * 1.2), boost(rng))
+    elif kind == "loot":
+        s.loot(1.0, alt=T(t * 2.5), **boost(rng, 0.25))
+    elif kind == "convoy":
+        # Three cheap barrels in a slalom down the road.
+        s.go()
+        side = s.flip()
+        for i, rw in enumerate((T(t), boost(rng, 0.1), T(t))):
+            s.barrel(side * (2.0 if i % 2 == 0 else -2.0), 0.5, dz=i * 10, take=0.7, **rw)
+        s.z += 22
+
+
+def generate(spec, seed):
+    rng = random.Random(seed)
+    s = Stage(spec["diff"], m=spec["m"], id=spec["id"], name=spec["name"], subtitle=f"Run · Stage {spec['depth'] + 1}",
+              startSquad=spec["n"], startWeapon=spec["w"], look=spec["look"])
+    s.side = rng.choice((-1, 1))
+    s.group = 100
+    if spec["depth"] == 0:
+        s.d["hint"] = "Drag anywhere to steer"
+        s.pick(rng.choice((5, 5, 6)), rng.choice((2, 3)), dz=14)
+        s.pick(X(2), rng.choice((4, 5)), dz=14)
+    else:
+        s.pick(spec["open"], round(spec["open"] / 2, 3), dz=24)
+    plan = spec["plan"].split()
+    out, act = [], []
+    for slot in plan + ["|"]:
+        if slot in "GfHLB":
+            act.append(slot)
+            continue
+        # Prefer orders without the same kind of slot twice in a row.
+        for _ in range(6):
+            rng.shuffle(act)
+            if not any(a == b for a, b in zip(act, act[1:])):
+                break
+        out += act + [slot]
+        act = []
+    out.pop()
+    growth = out.count("G")
+    start = s.n
+    step = (spec["target"] / start) ** (1 / growth)
+    hard = spec["route"]["threat"] >= 3
+    done = 0
+    for i, slot in enumerate(out):
+        prev = out[i - 1] if i else ""
+        if prev in "FfH" and slot in "GLB":
+            s.z += 4
+        if slot == "G":
+            done += 1
+            grow(s, rng, start * step ** done, spec["gates"], hard)
+        elif slot in "Ff":
+            fight(s, rng, spec, slot == "f")
+        elif slot == "H":
+            hazard(s, rng, spec)
+        elif slot == "L":
+            loot(s, rng, spec)
+        elif slot == "B":
+            s.wall(spec["t"] * 0.4, rows=rng.choice((2, 2, 3)))
+        elif slot == "A":
+            s.choose(*([A()] * (2 if spec["depth"] == 0 else 3)), dz=24)
+        elif slot == "P":
+            s.choose(P(), P(), P(), dz=24)
+        elif slot == "C":
+            s.choose(A(), P(), boost(rng, 0.3), dz=24)
+        elif slot == "S":
+            cost, gain = rng.choice(spec.get("sac", [(0.3, 0.5), (0.25, 0.45), (0.35, 0.6)]))
+            prize = rng.choice([D(gain), F(gain), D(gain), dict(damage=round(gain * 0.6, 2), fireRate=round(gain * 0.6, 2))])
+            s.sacrifice(cost, spec["t"] * 1.2, dz=24, **prize)
+        elif slot == "U":
+            if spec["depth"] == 0 and rng.random() < 0.5:
+                s.choose(U(), U(), dz=24, gain=0.35)
+            else:
+                s.rescue("*", 1.0 if hard else 0.9)
+        elif slot == "W":
+            w = rng.choice(spec["weapons"])
+            if spec["depth"] == 0:
+                s.loot(0.9, **W(w))
+            else:
+                s.loot(1.05, alt=rng.choice([T(spec["t"] * 2.5), boost(rng, 0.25)]), **W(w))
+        else:
+            raise ValueError(slot)
+    s.boss(spec["boss"], env("RB", 2.0) * (1.15 if hard else 1.0), n=spec["escort"])
+    return s
+
+
+R1, R2, R3, ELITE = env("R1", 1.1), env("R2", 1.35), env("R3", 1.4), env("ELITE", 1.15)
+SAFE = ["pick", "pick", "risk", "mult", "drift"]
+HARD = ["pick", "risk", "trio", "double", "center", "mult"]
+
+
+def spec(id, name, depth, look, rt, **k):
+    base = [dict(diff=R1, n=1, m=1.0, w="rifle", target=56, crowd=190, secs=3.1, threat=0.9, t=0.2, sac=[(0.3, 0.5), (0.25, 0.45)], boss="foreman", escort=150,
+                 weapons=["minigun"], strikes=["one"], gates=["pick", "risk", "risk", "mult"]),
+            dict(diff=R2, n=N2, m=M2, w="minigun", target=165, crowd=220, secs=2.75, threat=0.95, t=0.09, open=0.2, boss="foreman",
+                 escort=200, weapons=["rocket"], strikes=["one", "sides"], gates=SAFE),
+            dict(diff=R3, n=N3, m=M3, w="rocket", target=310, crowd=290, secs=2.95, threat=1.1, t=0.06, open=0.15, boss="wrecker",
+                 escort=240, weapons=["rocket"], strikes=["two", "mixed", "sides"], gates=SAFE)][depth]
+    if rt["threat"] >= 3:
+        base.update(diff=base["diff"] * ELITE, crowd=int(base["crowd"] * 1.1), secs=base["secs"] * 1.1, threat=base["threat"] * 1.25,
+                    gates=HARD, strikes=["two", "three", "zigzag", "mixed"], target=int(base["target"] * (0.85 if depth == 1 else 1.05)))
+    base.update(id=id, name=name, depth=depth, look=look, route=rt)
+    base.update(k)
+    return base
+
+
+SPOILS2 = [A(), A(), A()]
+SPECS = [
+    spec("run-onramp", "On-Ramp", 0, 0, route(0, 1, "Light hordes", "Starter kit", spoils=[P(), P(), P()]),
+         plan="A f P W G U F S L H B F G", fights=["surge", "surge", "bombs", "heavy", "flank", "pincer"], par=8000),
+    # Stage 2
+    spec("run-supply", "Supply Lane", 1, 1, route(1, 1, "Light hordes, few strikes", "Extra troops, a perk, and a support unit", spoils=SPOILS2),
+         plan="F A W L U G F P B H L F G", fights=["surge", "heavy", "bombs", "mixed"], par=12000),
+    spec("run-gauntlet", "The Gauntlet", 1, 3, route(1, 3, "Sprinters and mortar fire", "Two perks, a support unit, double score", spoils=SPOILS2),
+         plan="f A F P H U S F G P W H F G", fights=["mixed", "heavy", "flank", "pincer", "shelled"], par=16000),
+    spec("run-anchorage", "Anchorage", 2, 2, route(2, 2, "Heavy hordes", "Reinforcements before the Wrecker"),
+         plan="F P L B G F S H W F G", fights=["heavy", "bombs", "mixed", "pincer"], par=20000),
+    spec("run-breach", "The Breach", 2, 3, route(2, 3, "Barrage and bloaters", "Two perks, an attachment, double score"),
+         plan="f P F H A G F P S H F G", fights=["heavy", "mixed", "flank", "shelled", "powder"], par=28000),
+    spec("run-depot", "Fuel Depot", 1, 0, route(1, 1, "Bloaters among the bomb barrels", "Barrel walls, a perk, an attachment, and a support unit",
+                                               spoils=[A(), A(), D(0.3)]),
+         plan="F P W B U G F A B L F G", fights=["bombs", "powder", "heavy", "bombs"], par=12000),
+    spec("run-checkpoint", "Checkpoint", 1, 3, route(1, 3, "Costly bargains and red gates", "Big trades, a perk, double score", spoils=SPOILS2),
+         plan="F A S G F U S G P W H F G", fights=["mixed", "stampede", "heavy", "pincer"], gates=["double", "trio", "risk", "center"],
+         sac=[(0.3, 0.6), (0.35, 0.7), (0.25, 0.5)], target=165, par=16000),
+    spec("run-causeway", "Causeway", 2, 4, route(2, 2, "Sprinters from both flanks", "A mixed pick and sliding gates"),
+         plan="F C L G F L H W G F G", fights=["stampede", "flank", "pincer", "mixed"], gates=["drift", "drift", "risk", "pick", "mult"],
+         weapons=["rocket", "minigun"], par=20000),
+    spec("run-swarm", "Swarm Nest", 2, 5, route(2, 3, "Wave after wave of the horde", "A perk, an attachment, a trade, double score"),
+         plan="f P F G A F S C F G F G", fights=["powder", "heavy", "pincer", "bombs"], secs=2.9, par=28000),
+]
+
+VARIANTS = int(env("VARIANTS", 8))
+
+
+def run_stages():
+    authored = {d["id"]: d for d in (run1(), run2a(N2, M2), run2b(N2, M2), run3a(N3, M3), run3b(N3, M3))}
+    out = []
+    for i, sp in enumerate(SPECS):
+        rt = dict(sp["route"])
+        nxt = [o["id"] for o in SPECS if o["depth"] == sp["depth"] + 1]
+        if nxt:
+            rt["next"] = nxt
+        layouts = []
+        for k in range(VARIANTS):
+            g = generate(sp, 7919 * (i + 1) + k)
+            if k == 0 and sp["id"] in authored:
+                print(f"  {sp['id']} variant: {g.z:.0f} m, expected squad {g.n:.0f}, dps {g.dps():.0f}")
+            g.fill()
+            g.d["events"].sort(key=lambda e: e["at"])
+            layouts.append(g.d)
+        if sp["id"] in authored:
+            d = authored[sp["id"]]
+            d["variants"] = [l["events"] for l in layouts]
+        else:
+            d = layouts[0]
+            d["par"] = sp["par"]
+            print(f"{sp['id']}: {d['events'][-1]['at']:.0f} m")
+            d["variants"] = [l["events"] for l in layouts[1:]]
+        d["route"] = rt
+        out.append(d)
+    return out
+
+
+# ---- Run modifiers. Threat levels stack; each run also draws one twist.
+
+def mod(name, desc, **k):
+    return dict(name=name, desc=desc, **k)
+
+
+threats = [
+    mod("Thick Hide", "Hordes have 15% more health.", hordeHP=1.15),
+    mod("Ravenous", "Horde bites cost 20% more soldiers.", bite=1.2),
+    mod("Iron Bosses", "Bosses have 25% more health and their escorts bite harder.", bossHP=1.25, escortBite=2.0),
+    mod("Thin Ranks", "Gates and barrels give 7% fewer recruits.", recruits=0.93),
+    mod("Frenzied", "Hordes move 12% faster.", speed=1.12),
+    mod("Locked Crates", "Barrels and red gates take 20% more fire.", barrelHP=1.2),
+    mod("Scarcity", "Choices offer at most two options.", maxChoices=2),
+    mod("Ambush", "Slams and shells land sooner and hit harder. Hordes bite 10% harder.", warn=0.8, loss=1.25, bite=1.1),
+    mod("Relentless", "Bosses attack more often. Hordes have 10% more health.", recover=0.7, expose=1.3, escortBite=1.5, hordeHP=1.1),
+    mod("Overrun", "Hordes have 20% more health and bite 15% harder.", hordeHP=1.2, bite=1.15),
+]
+
+twists = [
+    mod("Open Road", "Standard conditions."),
+    mod("Powder Keg", "Explosions are 40% bigger. Hordes have 10% more health.", blast=1.4, hordeHP=1.1),
+    mod("Chain Reaction", "Shatter and Detonate hit 60% harder. Hordes have 10% more health.", reaction=1.6, hordeHP=1.1),
+    mod("Arms Fair", "Barrels are 25% cheaper. Gates give 10% fewer recruits.", barrelHP=0.75, gates=0.9),
+    mod("Recruit Drive", "Gates give 20% more recruits. Barrels take 25% more fire.", gates=1.2, barrelHP=1.25),
+    mod("Vanguard", "Support units deal 60% more damage. Hordes bite 15% harder.", support=1.6, bite=1.15),
+    mod("Glass Cannon", "+20% damage. Hordes bite 40% harder.", damage=1.2, bite=1.4),
+    mod("Overclock", "Carry a fourth attachment. Bosses have 20% more health.", maxAttachments=4, bossHP=1.2),
+    mod("Daredevil", "Dodges give a stronger, longer boost. Slams and shells hit harder.", dodge=1.5, loss=1.3),
+    mod("Swarm", "Hordes are 30% larger and each zombie is weaker.", crowd=1.3, hordeHP=0.8),
+]
+
+
 content = dict(rules=rules, weapons=weapons, enemies=enemies, bosses=[foreman, wrecker],
                attachments=attachments, perks=perks, supports=supports, reactions=reactions,
-               run=dict(name="Harbor Breakout", start="run-onramp", length=3, par=int(env("RPAR", 75000))),
-               stages=[stage1(), stage2(), stage3(), run1(), run2a(N2, M2), run2b(N2, M2), run3a(N3, M3), run3b(N3, M3)])
+               run=dict(name="Harbor Breakout", start="run-onramp", length=3, par=int(env("RPAR", 85000)),
+                        threats=threats, twists=twists, threatScore=0.1, dailyThreat=3),
+               stages=[stage1(), stage2(), stage3()] + run_stages())
 for s in content["stages"]: s["par"] = int(s["par"])
 with open(os.environ.get("OUT", os.path.join(ROOT, "Content", "content.json")), "w") as f:
-    json.dump(content, f, indent=1)
-    f.write("\n")
+    # Generated layouts go one event per line to keep the file compact.
+    held = {}
+    for s in content["stages"]:
+        if "variants" in s:
+            key = f'"@@{s["id"]}@@"'
+            held[key] = "[\n" + ",\n".join("   [\n" + ",\n".join("    " + json.dumps(e, separators=(",", ":")) for e in v) + "\n   ]"
+                                             for v in s["variants"]) + "\n  ]"
+            s["variants"] = key[1:-1]
+    text = json.dumps(content, indent=1)
+    for k, v in held.items():
+        text = text.replace(k, v)
+    f.write(text + "\n")
