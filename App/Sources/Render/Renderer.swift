@@ -33,7 +33,7 @@ struct Instance {
     }
 }
 
-enum SpriteShape: Float { case glow, smoke, tracer, ring, blob, gate, hazard, glyph, rect, fire, star, marker, crack, beam, tether, icon, bolt, lane, reticle }
+enum SpriteShape: Float { case glow, smoke, tracer, ring, blob, gate, hazard, glyph, rect, fire, star, marker, crack, beam, tether, icon, bolt, lane, reticle, pool }
 
 struct Sprite {
     var pos: V4, col: V4, ax: V4, uv: V4, ex: V4
@@ -61,6 +61,7 @@ final class Frame {
     var text: [Sprite] = []
     var road = V4(-5.6, 5.6, 0, 0)
     var water = V4()
+    var desert = false
     var post = V4(1, 0.5, 0, 0)
 
     /// World point under an NDC coordinate at a fixed depth, plus the world width of the screen there.
@@ -98,6 +99,7 @@ final class Renderer {
     let textures: TexturePack
     var icons: IconAtlas?
 
+    private var sandPSO: MTLRenderPipelineState
     private var meshPSO, shadowPSO, skyPSO, roadPSO, waterPSO, spritePSO, textPSO: MTLRenderPipelineState
     private var prePSO, downPSO, upPSO, compPSO: MTLRenderPipelineState
     private var depthWrite, depthRead, depthNone: MTLDepthStencilState
@@ -147,6 +149,7 @@ final class Renderer {
         shadowPSO = pso("shadowVS", nil, hf, depth: true)
         skyPSO = pso("fullVS", "skyFS", hf, samples: smp, depth: true)
         roadPSO = pso("groundVS", "roadFS", hf, samples: smp, depth: true)
+        sandPSO = pso("groundVS", "sandFS", hf, samples: smp, depth: true)
         waterPSO = pso("groundVS", "waterFS", hf, samples: smp, depth: true)
         spritePSO = pso("spriteVS", "spriteFS", hf, samples: smp, depth: true, blend: 1)
         textPSO = pso("spriteVS", "spriteFS", .bgra8Unorm_srgb, blend: 1)
@@ -276,6 +279,7 @@ final class Renderer {
 
         var u = frame.u
         u.params.w = 1 / 2048
+        u.params.y = frame.desert ? 1 : 0
         let istride = MemoryLayout<Instance>.stride, sstride = MemoryLayout<Sprite>.stride
 
         func drawMeshes(_ e: MTLRenderCommandEncoder, shadow: Bool) {
@@ -324,11 +328,11 @@ final class Renderer {
             drawMeshes(e, shadow: false)
 
             var road = frame.road, water = frame.water
-            var y0 = V4(0, 0, 0, 0), y1 = V4(-20, 0, 0, 0)
+            var y0 = V4(0, 0, 0, 0), y1 = V4(frame.desert ? -0.5 : -20, 0, 0, 0)
             e.setRenderPipelineState(roadPSO)
             e.setVertexBytes(&road, length: 16, index: 4); e.setVertexBytes(&y0, length: 16, index: 5)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
-            e.setRenderPipelineState(waterPSO)
+            e.setRenderPipelineState(frame.desert ? sandPSO : waterPSO)
             e.setVertexBytes(&water, length: 16, index: 4); e.setVertexBytes(&y1, length: 16, index: 5)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
 

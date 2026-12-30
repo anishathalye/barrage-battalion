@@ -53,6 +53,7 @@ public struct Support {
     public var maxArmor: Float
     public var lastHit: Int
     public var born: Int
+    public var ability: Float = 0
 }
 
 public struct Gate {
@@ -78,6 +79,10 @@ public struct Gate {
     public var reward: RewardDef?
     /// Index of the stage this fork leads to.
     public var route: Int = -1
+    /// Tick at which the Hijacker rewrites this gate.
+    public var hijackAt = 0
+    public var hijacked = false
+    public var drained = false
 
     public var isChoice: Bool { reward != nil && sacrifice == 0 }
     public var isSpecial: Bool { reward != nil || route >= 0 }
@@ -108,6 +113,8 @@ public struct Barrel {
     /// Tick at which a bomb caught in another blast goes off.
     public var fuse: Int = 0
     public var group: Int = 0
+    /// Rolling barrels from a twist still hurt on contact.
+    public var rolling = false
 }
 
 public struct Enemy {
@@ -128,6 +135,18 @@ public struct Enemy {
     public var burnDPS: Float = 0
     public var chill: Float = 0
     public var shock: Float = 0
+    public var shield: Float = 0
+    public var maxShield: Float = 0
+    public var mutation: Mutation?
+    /// Behavior state: 0 walking, 1 winding up or holding, 2 acting, 3 spent.
+    public var mode = 0
+    public var timer: Float = 0
+    public var uses = 0
+    public var target = 0
+    public var laneX: Float = 0
+    public var stun: Float = 0
+    public var pinned: Float = 0
+    public var hasted = false
 }
 
 public struct Projectile {
@@ -144,6 +163,10 @@ public struct Projectile {
     public var support: Int = -1
     public var bounces: Int = 0
     public var skip: Int = 0
+    public var pierce = 0
+    public var hops = 0
+    public var amped = false
+    public var slug = false
 }
 
 public struct Hazard {
@@ -157,6 +180,56 @@ public struct Hazard {
     public var done: Bool
     /// Road strikes sit at a fixed spot; boss slams cover the whole lane.
     public var z: Float?
+    public var kind = HazardKind.slam
+    /// Ticks a flood keeps hurting after it lands.
+    public var linger = 0
+    /// Enemy that owns this telegraph.
+    public var owner = 0
+    public var fromX: Float = 0
+    public var fromZ: Float = 0
+    var accum: Float = 0
+
+    public var live: Bool { !done || linger > 0 }
+}
+
+public enum HazardKind { case slam, spit, charge, flood, rush }
+
+public struct Obstacle {
+    public var id: Int
+    public var kind: ObstacleKind
+    public var x: Float
+    public var z: Float
+    public var halfWidth: Float
+    public var halfLength: Float
+    public var loss: Float
+    /// Side the squad committed to: -1 left, 1 right, 0 undecided.
+    public var side: Float = 0
+    public var hit = false
+}
+
+public struct AmpGate {
+    public var id: Int
+    public var x: Float
+    public var z: Float
+    public var width: Float
+    public var mult: Float
+    public var lastHit = -100
+    public var baseX: Float = 0
+    public var slide: Float = 0
+}
+
+public struct BurnZone {
+    public var x: Float, z: Float, r: Float, dps: Float
+    public var until: Int
+}
+
+public struct Twin {
+    public var x: Float
+    public var hp: Float
+    public var maxHP: Float
+    public var lastHit = -100
+    public var reviveAt = 0
+    public var down: Bool { hp <= 0 }
 }
 
 public enum BossMode { case approach, idle, windup, recover, dead }
@@ -188,11 +261,18 @@ public struct Boss {
     public var burnDPS: Float = 0
     public var chill: Float = 0
     public var exposed = false
+    public var twins: [Twin] = []
+    public var homeX: Float?
+    public var rushFrom: Float = 0
 
     public var hasArm: Bool { armHP > 0 }
 }
 
-public enum LossCause: String { case horde, barrel, gate, slam, crush, strike, sacrifice }
+public enum LossCause: String, CaseIterable { case horde, barrel, gate, slam, crush, strike, sacrifice, spit, charge, spikes, flood, toll }
+
+public enum Cue: String { case shield, shieldBreak, spit, acid, charge, chargeHit, scream, sabotage, split, heal, stomp, flood, hijack, spikes, ram, airstrike, revive, twinDown, twinUp, backfire, amp, elite, reinforce }
+
+public enum DamageSource: Int, CaseIterable { case weapons, blasts, reactions, support, perks }
 
 public enum Reaction { case shatter, detonate }
 public enum BuildKind { case attachment, perk, support }
@@ -230,6 +310,8 @@ public enum SimEvent {
     case strike(x: Float, z: Float, halfWidth: Float)
     case bossExposed
     case routeChosen(stage: Int)
+    case cue(Cue, x: Float, z: Float)
+    case prototype(weapon: Int)
     case won
     case lost
 }
@@ -256,5 +338,33 @@ public struct Stats {
     public var reactions = 0
     public var absorbed = 0
     public var weakDamage: Float = 0
+    public var lostToHazards = 0
+    public var damage = [Float](repeating: 0, count: DamageSource.allCases.count)
+    public var losses: [LossCause: Int] = [:]
+    public var log: [StageLog] = []
+    public var worst: Moment?
+    public var startCount = 0
+    public var eliteKills = 0
     public init() {}
+}
+
+public struct StageLog {
+    public var stage: Int
+    public var boss: Int?
+    public var start: Int
+    public var end: Int
+    public var lost: Int
+    public var seconds: Float
+    public var won: Bool
+}
+
+/// A burst of losses close together.
+public struct Moment {
+    public var stage: Int
+    public var cause: LossCause
+    public var lost: Int
+    public var before: Int
+    public var progress: Float
+    public var boss: Bool
+    public var share: Float { Float(lost) / Float(max(1, before)) }
 }

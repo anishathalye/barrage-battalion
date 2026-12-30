@@ -26,6 +26,13 @@ extension SceneRenderer {
             case .impact: return V3(3.0, 0.5, 1.0)
             }
         }
+        if let c = protoColor(sim.weaponDef) { tracers = [c] }
+    }
+
+    var squadColor: V3 {
+        if let c = protoColor(sim.weaponDef) { return normalize(c) * 1.3 }
+        if let l = sim.leader, l.id != sim.content.commanderDefs.first?.id { return v3(l.color) }
+        return SceneRenderer.blue
     }
 
     // MARK: Effects
@@ -48,6 +55,11 @@ extension SceneRenderer {
         let r = min(rad, 3.5)
         let label: String, col: V3
         switch k {
+        case .shatter where sim.weaponDef.proto?.effect == .venom:
+            fx.glow(c, SceneRenderer.acid * 2.5, r * 0.9, 0.25)
+            fx.ring(p + V3(0, 0.1, 0), SceneRenderer.acid * 3, 0.4, r * 1.3, 0.35)
+            fx.sparks(c, 10, SceneRenderer.acid * 5, speed: 10, life: 0.35)
+            return
         case .shatter:
             label = "SHATTER!"; col = SceneRenderer.frost
             fx.glow(c, col * 2.5, r * 0.9, 0.2)
@@ -70,17 +82,36 @@ extension SceneRenderer {
         let d = sim.content.supportDefs[def]
         guard let p = sim.projectiles.last(where: { $0.support == def }) else { return }
         let dir = normalize(V3(p.vx, 0, -p.vz))
+        let ul = supportLook[def]
+        if d.role != nil {
+            let tip = ul.mesh.tip * ul.scale
+            let front = d.slot == .front
+            let right = V3(-dir.z, 0, dir.x)
+            let o = W(x, tip.y, z - d.radius + (front ? SceneRenderer.tankLead : 0))
+            let m = o + dir * -tip.z + right * tip.x
+            if front { turretGoal = -atan2(p.vx, p.vz); turretYaw = turretGoal; recoil = d.heavy == true ? 1 : 0.4 }
+            let c = d.role == .medic ? V3(0.6, 3, 1.2) : V3(3.5, 1.8, 0.4)
+            fx.flash(m, c, d.heavy == true ? 0.9 : 0.45)
+            if d.heavy == true {
+                // The walker fires both guns together.
+                let m2 = o + dir * (-tip.z * 0.8) - right * tip.x
+                fx.flash(m2, c, 0.8)
+                fx.glow(m, V3(2.5, 1.2, 0.3), 1.5, 0.12)
+                fx.smoke(m, 2, c: V3(0.6, 0.58, 0.55), size: 0.5, life: 0.6, a: 0.35, spread: 1.2)
+            }
+            return
+        }
         if d.slot == .front {
             turretGoal = -atan2(p.vx, p.vz); turretYaw = turretGoal
             recoil = 1
-            let tip = supportMesh[def].tip * SceneRenderer.tankScale
+            let tip = ul.mesh.tip * ul.scale
             let m = W(x, tip.y, z - d.radius + SceneRenderer.tankLead) + dir * -tip.z
             fx.flash(m, V3(4, 2, 0.5), 1.1)
             fx.glow(m, V3(2.5, 1.2, 0.3), 1.8, 0.15)
             fx.smoke(m, 3, c: V3(0.6, 0.58, 0.55), size: 0.6, life: 0.7, a: 0.4, spread: 1.5)
             fx.shake = min(1, fx.shake + 0.08)
         } else {
-            let tip = supportMesh[def].tip * SceneRenderer.heroScale
+            let tip = ul.mesh.tip * ul.scale
             let m = W(x + tip.x, tip.y, z - d.radius) + dir * -tip.z
             fx.flash(m, V3(0.6, 2.5, 3.5), 0.7)
             fx.glow(m, V3(0.4, 1.6, 2.5), 1.2, 0.12)
@@ -100,12 +131,21 @@ extension SceneRenderer {
             var z = s.z + exitRun
             let hit = sat(1 - Float(sim.tick - s.lastHit) / 8)
             var i: Instance
+            let ul = supportLook[s.def]
             switch d.slot {
             case .front:
                 z += SceneRenderer.tankLead
-                i = Instance(W(s.x, drop, z), yaw: -sim.squadVX * 0.012, s: pop * SceneRenderer.tankScale)
-                i.anim = V4(time * 30, squadMoving ? 1 : 0, 7, turretYaw + sim.squadVX * 0.012)
-                i.ext = V4(0.5, 0, recoil, 0)
+                i = Instance(W(s.x, drop, z), yaw: -sim.squadVX * 0.012, s: pop * ul.scale)
+                if ul.rig == 7 {
+                    i.anim = V4(time * 30, squadMoving ? 1 : 0, 7, turretYaw + sim.squadVX * 0.012)
+                    i.ext = V4(0.5, 0, recoil, 0)
+                } else {
+                    // Walkers stride, and hop as they stomp.
+                    let hop = stompT > 0.6 ? (stompT - 0.6) * 2 : 0
+                    i = Instance(W(s.x, drop + hop, z), yaw: turretYaw, s: pop * ul.scale)
+                    i.anim = V4(runPhase * 0.6, squadMoving ? 0.7 : 0.1, ul.rig, max(recoil, stompT))
+                    i.ext = V4(0.6, 0, 0, 0)
+                }
                 f.decals.append(Frame.ground(W(s.x, 0.03, z), 1.6, 2.1, V3(0, 0, 0), 0.6, .blob))
                 if squadMoving && fx.rng.f() < 0.15 {
                     fx.smoke(W(s.x + (fx.rng.f() < 0.5 ? -0.9 : 0.9), 0.2, z - 1.5), 1, c: V3(0.45, 0.42, 0.4), size: 0.35, life: 0.5, a: 0.25, spread: 0.5, rise: 0.6)
@@ -115,15 +155,16 @@ extension SceneRenderer {
                 }
             case .flank:
                 let cheer = sim.outcome == .won && !sim.continuesRun
-                i = Instance(W(s.x, drop, z), yaw: cheer ? .pi * sat(endTime * 2) : -sim.squadVX * 0.02, s: SceneRenderer.heroScale * pop)
+                i = Instance(W(s.x, drop, z), yaw: cheer ? .pi * sat(endTime * 2) : -sim.squadVX * 0.02, s: ul.scale * pop)
                 i.anim = cheer ? V4(time * 7, 1, 6, 0) : V4(runPhase, squadMoving ? 0.9 : 0.1, 1, s.fire > 0 ? 1 : 0)
                 i.ext = V4(0.9, 0, -sim.squadVX * 0.008, 0)
                 shadow(s.x, z, 0.8, 0.6)
                 f.decals.append(Frame.ground(W(s.x, 0.05, z), 0.85, 0.85, item.tint * 1.8, 0.8, .marker, uv: V4(0.14, 0.4, 0, 0)))
                 f.add.append(Frame.bill(W(s.x, 1.3, z), 1.3, item.tint, 0.3, .glow))
+                if d.role == .medic && !menuMode { r.icons?.draw(d.icon, at: W(s.x, 2.9, z), h: 0.8, color: V3(0.5, 1, 0.6), alpha: 0.9, into: &f.text) }
             }
-            i.tint.w = max(hit * 0.25, sat(0.5 - age))
-            supportMesh[s.def].batch.append(i)
+            i.tint = V4(1, 1, 1, max(hit * 0.25, sat(0.5 - age)))
+            ul.mesh.batch.append(i)
         }
     }
 
@@ -131,8 +172,16 @@ extension SceneRenderer {
         let f = r.frame
         let d = sim.content.supportDefs[p.support]
         let dir = normalize(V3(p.vx, 0, -p.vz))
-        if d.heavy == true {
-            let pos = W(p.x, 1.2 - (p.z - p.startZ) / max(1, p.range) * 0.5, p.z)
+        // Shots leave at muzzle height and settle toward their targets.
+        let ul = supportLook[p.support], tip = ul.mesh.tip * ul.scale
+        let settle = sat((p.z - p.startZ) / 14)
+        let y = mixf(tip.y, 1.2, settle)
+        let at = W(p.x, y, p.z) + V3(-dir.z, 0, dir.x) * tip.x * (1 - settle)
+        if d.role != nil && d.heavy != true {
+            let pos = at, len = min(1.8, (p.z - p.startZ) * 0.5 + 0.3)
+            f.add.append(Frame.axial(pos - dir * len, dir * len, 0.2, d.role == .medic ? V3(0.6, 3, 1.2) : V3(4, 2, 0.4), 1))
+        } else if d.heavy == true {
+            let pos = d.role != nil ? at : W(p.x, 1.2 - (p.z - p.startZ) / max(1, p.range) * 0.5, p.z)
             let len = min(1.8, (p.z - p.startZ) * 0.5 + 0.2)
             f.add.append(Frame.axial(pos - dir * len, dir * len, 0.28, V3(4, 1.8, 0.4), 1))
             f.add.append(Frame.bill(pos, 0.7, V3(3, 1.5, 0.4), 1, .glow))
@@ -147,33 +196,34 @@ extension SceneRenderer {
     }
 
     /// Draws a cage with its prisoner and returns the height of its roof.
-    func drawCage(_ b: Barrel, d: Float, x: Float, hit: Float) -> Float {
+    func drawCage(_ b: Barrel, d: Float, x: Float, hit: Float, appear: Float) -> Float {
         let f = r.frame
-        let s = b.radius / 1.3
+        let s = b.radius / 1.3 * appear
         let item = BuildItem(sim.content, b.reward)
         let c = item?.tint ?? SceneRenderer.gold
         if let si = b.reward.support.flatMap({ sim.content.supportIndex($0) }) {
             let def = sim.content.supportDefs[si]
             var i: Instance
+            let ul = supportLook[si]
             if def.slot == .front {
-                i = Instance(W(b.x + 0.1 * s, 0.12, b.z + 0.2 * s), yaw: .pi - 0.5, s: 0.58 * s)
-                i.anim = V4(0, 0, 7, sin(time * 1.5) * 0.4)
+                i = Instance(W(b.x + 0.1 * s, 0.12, b.z + 0.2 * s), yaw: .pi - 0.5, s: (ul.rig == 7 ? 0.61 : 0.74) * s * ul.scale)
+                i.anim = ul.rig == 7 ? V4(0, 0, 7, sin(time * 1.5) * 0.4) : V4(time * 3, 0.3, ul.rig, 0)
             } else {
-                i = Instance(W(b.x, 0.12, b.z + 0.3 * s), yaw: .pi, s: 1.0 * s)
+                i = Instance(W(b.x, 0.12, b.z + 0.3 * s), yaw: .pi, s: (def.look == nil ? 1.0 : 0.9) * s * ul.scale)
                 i.anim = V4(time * 6, 0.6, 6, 0)
             }
             i.ext.x = 0.8
-            supportMesh[si].batch.append(i)
+            ul.mesh.batch.append(i)
         } else if let m = reward(b.reward) {
-            m.batch.append(Instance(W(b.x, 1.3, b.z), yaw: time, s: 1))
+            m.batch.append(Instance(W(b.x, 1.3 * appear, b.z), yaw: time, s: appear))
         }
         if let m = cage {
             var i = Instance(W(x, 0, b.z), s: s)
             i.tint.w = hit * 0.25
             m.batch.append(i)
         }
-        f.decals.append(Frame.ground(W(b.x, 0.05, b.z), b.radius + 0.8, b.radius + 0.8, c * 1.6, 0.8, .marker, uv: V4(0.1, 0.4, 12, 0)))
-        f.add.append(Frame.card(W(b.x, 5, b.z + 0.5), 1.6, 5, c, 0.35, .beam))
+        f.decals.append(Frame.ground(W(b.x, 0.05, b.z), b.radius + 0.8, b.radius + 0.8, c * 1.6, 0.8 * sat(appear), .marker, uv: V4(0.1, 0.4, 12, 0)))
+        f.add.append(Frame.card(W(b.x, 5, b.z + 0.5), 1.6, 5, c, 0.35 * sat(appear), .beam))
         let top = 2.6 * s
         if !menuMode, let it = item, d < 45 {
             let a = sat((45 - d) / 10)
@@ -191,6 +241,7 @@ extension SceneRenderer {
     func gateColor(_ g: Gate) -> V3 {
         if g.route >= 0 { return rgb(threatHex(sim.content.stages[g.route].route?.threat ?? 1)) }
         if g.sacrifice > 0 { return SceneRenderer.pact }
+        if g.reward?.weapon != nil { return SceneRenderer.gold }
         return BuildItem(sim.content, g.reward)?.tint ?? SceneRenderer.lime
     }
 
@@ -208,7 +259,8 @@ extension SceneRenderer {
         }
         if let it = BuildItem(sim.content, g.reward) { return (it.icon, it.name.uppercased()) }
         guard let rw = g.reward else { return ("shippingbox.fill", "") }
-        let icon = rw.fireRate != nil && rw.damage == nil ? "gauge.with.dots.needle.100percent" : (rw.troops != nil ? "person.2.fill" : "scope")
+        if let w = rw.weapon.flatMap({ sim.content.weaponIndex($0) }) { return (sim.content.weapons[w].icon ?? "scope", sim.content.weapons[w].name.uppercased()) }
+        let icon = rw.fireRate != nil && rw.damage == nil ? "gauge.with.dots.needle.100percent" : (rw.troops != nil || rw.share != nil ? "person.2.fill" : "scope")
         return (icon, rewardLabel(rw) ?? rw.weapon.flatMap { sim.content.weaponIndex($0) }.map { sim.content.weapons[$0].name.uppercased() } ?? "")
     }
 
@@ -217,7 +269,7 @@ extension SceneRenderer {
         let c = gateColor(g)
         let fork = g.route >= 0
         let age = Float(sim.tick - g.born) * sim.dt
-        let appear = sim.exiting ? max(0.01, easeOutBack((age - 0.8) / 0.6)) : 1
+        let appear = sim.exiting ? max(0.01, easeOutBack((age - 0.8) / 0.6)) : rise(g.born, d)
         let fade: Float = g.used ? sat(1 + (d - exitRun) / 4) : 1
         if fade <= 0 { return }
         let on = g.id == chosenGate
@@ -279,6 +331,7 @@ extension SceneRenderer {
     func drawStrikes() {
         let f = r.frame
         for h in sim.hazards {
+            if h.kind != .slam { drawTacticHazard(h); continue }
             guard let z = h.z else { continue }
             let len: Float = 9
             let c = W(h.x, 0.06, z)

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Builds every sound effect and music stem from the CC0 samples in assets/audio.
 
-Requires numpy and ffmpeg. Sources are credited in assets/audio/CREDITS.md.
+Requires numpy and ffmpeg. Sources are credited in assets/audio/CREDITS.md and CREDITS2.md.
 
 Writes App/Resources/audio.bin: 'BBAS', u32 rate, u32 count, then per sound
 u32 name length, name (padded to 4), u32 sample count, int16 samples (padded to 4).
+The region music from audio_pack.py goes to App/Resources/<track>_music<n>.m4a.
 Run with any Python that has numpy. Pass --wav DIR to also dump individual WAV files for auditioning.
 """
 import os, re, sys, struct, wave
@@ -12,6 +13,7 @@ import numpy as np
 from audio_dsp import (ROOT, SR, SAMPLES, USED, n_, T, noise, raw, rate, glide, filt, fade, cut, decay, gain,
                        sat, body, comp, mix, sfx, thump, room, verb, master, loudness, peak, note, perc, swell)
 import audio_music
+import audio_pack
 
 # Active RMS above 150 Hz. Existing sounds keep the loudness of the earlier
 # synthesized bank (averaged per variant family); new sounds sit beside their peers.
@@ -49,7 +51,7 @@ def save(name, x, lo=120, hi=0, drive=0.0, squeeze=0.0, k=0.0, hold=0.0, out=Non
 
 def heavy(name, d, r=1.0, amt=0.4, hi=0, k=0.0, start=0.0):
     """A bass-heavy recording with its weight moved up into the phone band."""
-    x = body(rate(raw('sfx/' + name), r), amt)
+    x = body(rate(raw(name if '/' in name else 'sfx/' + name), r), amt)
     x = cut(filt(x, 130, hi), d, start)
     return gain(decay(x, k) if k else x)
 
@@ -108,7 +110,8 @@ for i, (s, r) in enumerate([('m45_0', 1.05), ('m45_1', 1.0), ('m45_2', 1.1), ('p
     save(f'mini{i}', x, lo=160, hi=6500, squeeze=16, drive=2.0, k=30, hold=0.008, clip=4, out=0.03)
 
 d = 0.65
-x = mix(d, (0, heavy('rocket', d, 1.0, 0.4)), (0.02, sfx('air', d, 0.6, lo=500, hi=4500, k=4), 0.3),
+x = mix(d, (0, heavy('sfx2/rush', d, 1.0, 0.4)), (0, heavy('bang2', 0.3, 1.3, 0.3, k=12), 0.6),
+        (0.02, sfx('air', d, 0.6, lo=500, hi=4500, k=4), 0.3),
         (0, thump(0.2, 300, 170, 15, 14), 0.3))
 save('rocket', x, lo=130, hi=7000, squeeze=8, k=3, hold=0.1, out=0.2)
 
@@ -124,17 +127,17 @@ for i, (c, g) in enumerate([('cannon1', 'shotgun0'), ('cannon2', 'shotgun1'), ('
 # ------------------------------------------------------------------ explosions
 for i, (b, r) in enumerate([('bang1', 0.9), ('bang4', 0.88), ('bang7', 0.92), ('bang9', 0.86)]):
     d = 0.85
-    x = mix(d, (0, heavy(b, d, r, 0.3)), (0, heavy('grenade', d, 1.0 + 0.05 * i, 0.4), 0.6),
+    x = mix(d, (0, heavy(b, d, r, 0.3)), (0, heavy('sfx2/blast1', d, 1.0 + 0.05 * i, 0.4), 0.6),
             (0, thump(0.3, 280, 160, 12, 10), 0.25))
     save(f'boom{i}', x, lo=130, hi=5500, squeeze=12, drive=1.8, k=4.5, hold=0.1, eq=PRESENCE + SOFT, out=0.3)
 
 d = 2.8
-x = mix(d, (0, heavy('chunky', d, 1.0, 0.4)), (0, heavy('rocket_boom', 2.2, 0.9, 0.6), 0.5),
+x = mix(d, (0, heavy('chunky', d, 1.0, 0.4)), (0, heavy('sfx2/blast2', 2.2, 0.7, 0.6), 0.5),
         (0, heavy('bang1', 1.0, 0.8, 0.3), 0.8), (0.15, sfx('rubble', 1.2, 0.8, lo=250, hi=5000), 0.2),
         (0, thump(0.6, 260, 160, 8, 5), 0.3))
 save('bigboom', verb(x, 0.2, 1.4)[:n_(d)], lo=120, hi=7000, squeeze=8, drive=1.5, k=1.6, hold=0.25, eq=PRESENCE, out=0.8)
 
-for i, (f, e, b) in enumerate([('fire1', 'spark', 'bang2'), ('fire3', 'lightning', 'bang4'), ('fire1', 'electro', 'bang9')]):
+for i, (f, e, b) in enumerate([('fire1', 'spark', 'bang2'), ('fire3', 'lightning', 'bang4'), ('fire1', 'sfx2/ehit', 'bang9')]):
     d = 1.3
     x = mix(d, (0, heavy(b, 1.0, 0.9, 0.3, k=3), 0.8), (0, heavy(f, d, 1.0 + 0.08 * i, 0.4)),
             (0, sfx(e, d, 1.0, lo=400, hi=7000, k=2), 0.6),
@@ -228,7 +231,7 @@ save('powerup', score(1.6, [(0, fx('cock', 0.4, lo=300, hi=8000), 1.2)]
      k=2.5, hold=0.6, out=0.5)
 save('dodge', mix(0.45, (0, fx('swosh', 0.45, r=1.2, lo=300, hi=6000), 1.0), (0, fx('air', 0.4, r=0.6, lo=800, hi=5000, k=6), 0.4),
                   (0.06, note('glock', 86, 0.1, 0.25), 0.5), (0.13, note('glock', 93, 0.1, 0.22), 0.5)), lo=200, out=0.12)
-save('hurt', mix(0.24, (0, sfx('pain', 0.24, 1.0, lo=200, hi=5000, out=0.08)), (0, heavy('punch1', 0.15, 1.0, 0.4, k=18), 0.6)), lo=160, hi=5000)
+save('hurt', mix(0.24, (0, sfx('sfx2/grunt', 0.24, 1.0, lo=200, hi=5000, out=0.08)), (0, heavy('punch1', 0.15, 1.0, 0.4, k=18), 0.6)), lo=160, hi=5000)
 
 save('attach', score(0.6, [(0, fx('clip', 0.25, r=0.9, lo=250, hi=8000), 1.0), (0.08, fx('cock', 0.4, r=1.05, lo=250, hi=8000), 1.2),
                            (0.28, heavy('metal3', 0.2, 0.8, 0.3, k=15) * 0.5, 0.7)] + arp(0.3, 'marimba', (74, 81), 0.06, 0.1, 0.6, 0.15), 0.12, 0.5),
@@ -248,7 +251,7 @@ save('sacrifice', x, lo=130, hi=6000, out=0.6)
 # ------------------------------------------------------------------ boss and zombies
 d = 2.6
 x = mix(d, (0, heavy('roar', 2.3, 1.2, 1.0, start=0.1)), (0.0, heavy('growl', 1.8, 0.7, 0.0, hi=4000), 0.7),
-        (0, heavy('growl2', 1.3, 0.75, 0.4), 0.6), (0.05, heavy('mech', 2.0, 0.8, 0.4, hi=4000), 0.4))
+        (0, heavy('growl2', 1.3, 0.75, 0.4), 0.6), (0.05, heavy('sfx2/engine', 2.0, 0.8, 0.4, hi=4000), 0.4))
 x = x * np.minimum(1, T(d) / 0.1)
 save('roar', verb(x, 0.25, 1.4)[:n_(d)], lo=130, hi=6000, squeeze=10, drive=1.5, k=1.2, hold=0.9, eq=PRESENCE, out=0.7)
 for i, (z, d, r) in enumerate([(4, 0.74, 0.95), (12, 0.7, 0.92), (20, 0.85, 0.95), (21, 0.85, 0.9), (23, 0.75, 0.95)]):
@@ -260,7 +263,7 @@ pulse = mix(0.17, (0, fx('buzz', 0.17, r=1.3, lo=300, hi=4000, out=0.03)),
 save('warn', mix(0.7, *[(j * 0.22, pulse) for j in range(3)]), lo=250, hi=5000, squeeze=16, drive=2.5, clip=4, out=0.05)
 
 d = 2.2
-x = mix(d, (0, heavy('stomp', 0.8, 0.8, 0.8)), (0, heavy('slam', 0.6, 0.8, 0.5), 0.9), (0, heavy('mech_stop', 1.2, 0.8, 0.5), 0.6),
+x = mix(d, (0, heavy('stomp', 0.8, 0.8, 0.8)), (0, heavy('slam', 0.6, 0.8, 0.5), 0.9), (0, heavy('sfx2/hatchshut', 1.2, 0.7, 0.5), 0.6),
         (0, heavy('chunky', d, 0.9, 0.5, hi=3000), 0.7), (0.08, sfx('rubble2', 1.1, 0.8, lo=250, hi=5000), 0.35),
         (0, thump(0.6, 260, 160, 8, 5), 0.35))
 save('slam', verb(x, 0.2, 1.3)[:n_(d)], lo=120, hi=6500, squeeze=10, drive=1.6, k=1.8, hold=0.2, eq=PRESENCE, out=0.7)
@@ -354,25 +357,28 @@ def check():
     return bad
 
 
-out = bytearray(b'BBAS' + struct.pack('<II', SR, len(bank)))
-for name, x in bank.items():
+shipped = {**bank, **{k: v for k, v in audio_pack.bank.items() if not audio_pack.is_stem(k)}}
+out = bytearray(b'BBAS' + struct.pack('<II', SR, len(shipped)))
+for name, x in shipped.items():
     nb = name.encode()
     out += struct.pack('<I', len(nb)) + nb + b'\0' * (-len(nb) % 4)
     pcm = np.round(np.clip(x, -1, 1) * 32767).astype('<i2').tobytes()
     out += struct.pack('<I', len(x)) + pcm + b'\0' * (-len(pcm) % 4)
-problems = check()
+problems = check() + audio_pack.check()
 if problems:
     sys.exit('\n'.join(problems))
 with open(os.path.join(ROOT, 'App', 'Resources', 'audio.bin'), 'wb') as fh:
     fh.write(out)
+for name in audio_pack.bank:
+    if audio_pack.is_stem(name): audio_pack.write_stem(name, os.path.join(ROOT, 'App', 'Resources', name + '.m4a'))
 if '--wav' in sys.argv:
     dd = sys.argv[sys.argv.index('--wav') + 1]
     os.makedirs(dd, exist_ok=True)
-    for name, x in bank.items():
+    for name, x in {**bank, **audio_pack.bank}.items():
         with wave.open(os.path.join(dd, name + '.wav'), 'wb') as w:
             w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
             w.writeframes(np.round(np.clip(x, -1, 1) * 32767).astype('<i2').tobytes())
-print(len(bank), 'sounds', len(out) // 1024, 'KB')
+print(len(shipped), 'sounds', len(out) // 1024, 'KB')
 for name, x in bank.items():
     tgt = MUSIC[int(name[-1])] if name.startswith('music') else LEVEL[family(name)]
     print(f'{name:10} {len(x) / SR:5.2f}s peak {peak(x):.2f} loudness {loudness(x):.3f} (target {tgt:.3f})')

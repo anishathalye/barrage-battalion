@@ -60,20 +60,23 @@ public final class Bot {
     func weaponValue(_ sim: Simulation, _ r: RewardDef) -> Float {
         // Value expressed in soldiers.
         let n = Float(max(4, sim.count))
-        var v = Float(r.troops ?? 0)
+        var v = Float(r.troops ?? 0) + (r.share ?? 0) * n
         if let w = r.weapon, let wi = sim.content.weaponIndex(w) {
-            let cur = sim.weaponDef, nw = sim.content.weapons[wi]
+            let cur = sim.weaponDef
+            let nw = sim.content.weapons[sim.prototype(weapon: wi, attachments: sim.attachments, perks: sim.perks) ?? wi]
             func power(_ w: WeaponDef, _ lvl: Int) -> Float {
                 w.dps * (1 + w.levelBonus * Float(lvl - 1)) * (w.crowdValue ?? 1)
             }
             let now = power(cur, sim.weaponLevel)
-            let then = power(nw, wi == sim.weapon ? sim.weaponLevel + 1 : 1)
+            let then = power(nw, sim.levelAfter(wi))
             var gain = (then / now - 1) * n * 1.3
+            if sim.isRun && wi != sim.content.baseWeapon(sim.weapon) && skill != .expert { gain += n * bias(wi + 90000, 0.25) }
+            if favorites.contains(w) { gain += n * 5 }
             if preference == .weapons { gain = gain * 1.8 + n * 0.2 }
             if preference == .troops { gain *= 0.6 }
             v += gain
         }
-        let boost = (r.damage ?? 0) / sim.damageMult + (r.fireRate ?? 0) / sim.rateMult
+        let boost = ((r.damage ?? 0) / sim.damageMult + (r.fireRate ?? 0) / sim.rateMult) * (1 + sim.perkPower(.blackMarket))
         v += boost * n * (preference == .weapons ? 1.6 : 1.1)
         if r.blast != nil { v += n * 0.3 }
         v += buildValue(sim, r) * n
@@ -98,17 +101,26 @@ public final class Bot {
             key = d.id
             switch d.kind {
             case .catalyst: pv *= (sim.hasShock && sim.hasAttachment(.incendiary)) || (sim.hasHeavy && sim.hasAttachment(.cryo)) ? 1.6 : 0.4
-            case .demolitions: pv *= sim.hasHeavy ? 1.4 : 0.5
+            case .demolitions: pv *= sim.hasHeavy || sim.weaponDef.lobbed ? 1.4 : 0.5
             case .lastStand: pv *= sim.count < 40 ? 1.5 : 0.4
             case .recruiter, .rally, .bulwark, .reserves: if preference == .troops { pv *= 1.6 }
             case .salvage, .frenzy, .giantSlayer, .marksman, .overwatch: if preference == .weapons { pv *= 1.5 }
             case .medic, .scavenger: if preference == .troops { pv *= 1.6 }
             case .commander: pv *= sim.supports.isEmpty ? 0.8 : 1.2
+            case .volatile: pv *= sim.hasHeavy || sim.weaponDef.lobbed ? 1.4 : 0.3
+            case .mirror, .spite, .bounty, .cursed, .bloodMoney: if preference == .troops { pv *= 1.5 }
+            case .slug, .glass, .hotBarrel, .blackMarket, .closeQuarters, .tunnel: if preference == .weapons { pv *= 1.4 }
+            case .overdraft: if (sim.stage.route?.depth ?? 0) >= 3 { pv *= 1.5 }; if preference == .troops { pv *= 1.3 }
             default: break
             }
             v += pv
         }
-        if let s = r.support.flatMap({ c.supportIndex($0) }) { v += c.supportDefs[s].value; key = c.supportDefs[s].id }
+        if let s = r.support.flatMap({ c.supportIndex($0) }) {
+            let d = c.supportDefs[s]
+            v += d.value; key = d.id
+            if let old = sim.supports.first(where: { c.supportDefs[$0.def].slot == d.slot }) { v -= c.supportDefs[old.def].value * 0.9 }
+        }
+        if let pr = sim.protoProgress(r), skill != .novice, !(pr.parts == 3 && sim.protosOpen) { v += pr.parts == 3 ? 0.12 : 0.04 }
         if sim.synergy(r) != nil { v += preference == .synergy ? 0.6 : (skill == .novice ? 0 : 0.2) }
         if favorites.contains(key) { v += 5 }
         return v
@@ -135,6 +147,7 @@ public final class Bot {
                 case .troops: s -= t
                 default: s += skill == .expert ? t * 0.3 : -t * 0.3
                 }
+                if preference != .reckless, sim.content.intel(stage: g.route, seed: sim.runSeed)?.cache == true { s += 1 }
                 if s > bs { bs = s; best = g }
             }
             return best.x
@@ -153,6 +166,7 @@ public final class Bot {
 
     func gateValue(_ sim: Simulation, _ g: Gate, seconds: Float) -> Float {
         var g2 = g
+        if g.hijackAt > 0 { g2.value = -max(3, abs(g.maxValue)) }
         if let r = g.reward {
             g2.sacrifice *= 1 - sim.perkPower(.bloodPact)
             var v = weaponValue(sim, r)
@@ -160,33 +174,61 @@ public final class Bot {
             return v + Float(g2.apply(sim.count) - sim.count)
         }
         if sim.countermandReady && !g.isGood && !g.shootable {
-            if g2.mult > 0 { g2.mult = 1 / g2.mult } else { g2.value = -g2.value }
+            if g2.mult > 0 { g2.mult = sim.countermanded(g2.mult) } else { g2.value = -g2.value }
             return Float(g2.apply(sim.count) - sim.count)
         }
         if g.shootable {
-            let dmg = sim.dps * coverage * (1 + sim.perkPower(.banker)) * max(0, seconds)
+            let dmg = sim.dps * coverage * (1 + sim.perkPower(.banker)) * (sim.weaponDef.reachScale ?? 1) * (g.hijacked || g.hijackAt > 0 ? 1.5 : 1) * max(0, seconds)
             g2.value = min(g.maxValue, g.value + Int((g.progress + dmg) / g.perPoint))
         }
-        return Float(g2.apply(sim.count) - sim.count)
+        let d = Float(g2.apply(sim.count) - sim.count)
+        if d < 0 && sim.hasPerk(.bloodMoney) { return d * (1 + sim.mods.c(.bloodMoney)) }
+        if d < 0 && sim.hasPerk(.spite) && -d < Float(sim.count) * 0.12 { return Float(sim.count) * sim.perkPower(.spite) + d }
+        return d > 0 ? d * sim.gateGain : d
     }
 
     func decide(_ sim: Simulation) -> Float {
-        let lo = sim.steerMin, hi = sim.steerMax
+        var lo = sim.steerMin, hi = sim.steerMax
+        if let (a, b) = sim.laneBounds { lo = a; hi = b }
         let choice = sim.upcomingChoice
-        if !choice.isEmpty && (sim.exiting || choice[0].z - sim.squadZ < 24) && !sim.hazards.contains(where: { !$0.done }) {
+        if !choice.isEmpty && (sim.exiting || choice[0].z - sim.squadZ < 24) && !sim.hazards.contains(where: { $0.live }) {
             return choose(sim, choice)
         }
         let look: Float = skill == .novice ? 22 : (skill == .average ? 28 : 32)
 
         // Dodge telegraphs.
-        let live = sim.hazards.filter { !$0.done }
+        let live = sim.hazards.filter { $0.live }
         var danger: [Hazard] = []
         for h in live {
             if ignored[h.id] == nil {
                 let miss: Float = skill == .novice ? 0.25 : (skill == .average ? 0.1 : 0)
                 ignored[h.id] = rng.unit() < miss
             }
-            if ignored[h.id] == false { danger.append(h) }
+            if ignored[h.id] == false || h.done { danger.append(h) }
+        }
+        for o in sim.obstacles where o.kind == .spikes && !o.hit && o.z - o.halfLength - sim.squadZ < 11 {
+            if ignored[o.id] == nil { ignored[o.id] = rng.unit() < (skill == .novice ? 0.3 : (skill == .average ? 0.1 : 0)) }
+            if ignored[o.id] == false {
+                danger.append(Hazard(id: o.id, x: o.x, halfWidth: o.halfWidth, start: 0, hitAt: 0, loss: o.loss, wasInside: false, done: false))
+            }
+        }
+        // Pick a side of an approaching wreck and stay on it.
+        if let o = sim.obstacles.first(where: { $0.kind == .wreck && $0.side == 0 && $0.z - $0.halfLength - sim.squadZ < 18 }) {
+            let road = sim.rules.roadHalfWidth
+            let left = o.x - o.halfWidth + road, right = road - (o.x + o.halfWidth)
+            if commitment[o.id] == nil {
+                func worth(_ side: Float) -> Float {
+                    var s: Float = (sim.squadX - o.x) * side * 0.05
+                    for b in sim.barrels where b.alive && abs(b.z - o.z) < o.halfLength + 6 && (b.x - o.x) * side > 0 { s += weaponValue(sim, b.reward) / Float(max(4, sim.count)) }
+                    for g in sim.gates where !g.used && abs(g.z - o.z) < o.halfLength + 6 && (g.x - o.x) * side > 0 { s += gateValue(sim, g, seconds: 2) / Float(max(4, sim.count)) }
+                    for q in sim.obstacles where q.kind == .spikes && abs(q.z - o.z) < o.halfLength + 4 && (q.x - o.x) * side > 0 { s -= q.loss }
+                    for e in sim.enemies where abs(e.z - o.z) < o.halfLength + 10 && (e.x - o.x) * side > 0 { s -= e.bite / Float(max(4, sim.count)) * 0.3 }
+                    return s
+                }
+                commitment[o.id] = left < 2.5 ? false : right < 2.5 ? true : worth(-1) >= worth(1)
+            }
+            if commitment[o.id] == true { hi = max(lo, o.x - o.halfWidth - sim.halfWidth * 0.6 - 0.1) }
+            else { lo = min(hi, o.x + o.halfWidth + sim.halfWidth * 0.6 + 0.1) }
         }
 
         var best: Float = sim.squadX
@@ -202,7 +244,10 @@ public final class Bot {
         }
 
         let n = Float(max(4, sim.count))
-        let range = sim.weaponDef.range
+        let range = sim.structureRange
+        let sm = sim.weaponDef.structureMultiplier * (sim.weaponDef.reachScale ?? 1)
+        var ram = sim.perkPower(.ram)
+        for s in sim.supports where sim.content.supportDefs[s.def].role == .ram { ram = max(ram, sim.content.supportDefs[s.def].power ?? 0.5) }
 
         // Nearest gate row.
         let ahead = sim.gates.filter { !$0.used && $0.z > sim.squadZ && $0.z - sim.squadZ < look }
@@ -215,13 +260,13 @@ public final class Bot {
             guard d > 0, d < look, d < rowDist + 4 else { continue }
             let closing = (sim.inBossFight ? 0 : sim.speed) + b.drift
             let t = max(0, (min(d, range) - sim.halfDepth - b.radius) / max(1, closing))
-            let cap = sim.dps * coverage * sim.weaponDef.structureMultiplier * (1 + sim.perkPower(.salvage)) * t
+            let cap = sim.dps * coverage * sm * (1 + sim.perkPower(.salvage)) * t
             let optimism: Float = skill == .novice ? 1.5 : (skill == .average ? 1.05 : 0.9)
             let aligned = abs(sim.squadX - b.x) < b.radius + 0.3
             // Swinging across to a second barrel late is how squads crash.
-            let reachable = aligned || b.drift > 0 || d > 8 + sim.halfDepth + abs(sim.squadX - b.x) * 0.5
-            if cap * optimism >= b.hp && reachable {
-                let v = weaponValue(sim, b.reward)
+            let reachable = aligned || (b.drift > 0 && !b.rolling) || d > 8 + sim.halfDepth + abs(sim.squadX - b.x) * 0.5
+            if cap * optimism >= b.hp - b.maxHP * ram && reachable {
+                let v = b.style == .barricade ? n * 0.05 : weaponValue(sim, b.reward)
                 // Stick with a target already under fire.
                 let commit: Float = aligned && b.hp < b.maxHP ? 1.5 : 1
                 if b.group != 0 && b.hp == b.maxHP && sim.barrels.contains(where: { $0.group == b.group && $0.id != b.id && $0.hp < $0.maxHP * 0.7 }) { continue }
@@ -239,15 +284,29 @@ public final class Bot {
                 consider(g.x, v * urgency + 0.5)
             }
             if urgency > 1 { consider(sim.squadX, 0) }
+            if row.hijacked || row.hijackAt > 0 {
+                consider(row.x > 0 ? lo : hi, n * 0.3 * urgency)
+            }
         }
+        if skill != .novice, let a = sim.amps.first(where: { $0.z > sim.squadZ && $0.z - sim.squadZ < 10 }) { consider(a.x, n * 0.25) }
 
         // Horde: aim at the densest nearby column.
         var bins = [Float](repeating: 0, count: 12)
         let hw = sim.rules.roadHalfWidth
-        for e in sim.enemies where e.z - sim.squadZ < 22 && e.z > sim.squadZ - 1 {
+        for e in sim.enemies where e.z - sim.squadZ < 26 && e.z > sim.squadZ - 1 {
+            let beh = sim.content.enemies[e.def].behavior
+            let special = sim.content.enemies[e.def].special
+            if !special && e.z - sim.squadZ >= 22 { continue }
             let k = max(0, min(11, Int((e.x + hw) / (2 * hw) * 12)))
-            let near = 1 - (e.z - sim.squadZ) / 22
-            let w = e.bite * (0.3 + 2.5 * near * near)
+            let near = max(0, 1 - (e.z - sim.squadZ) / 22)
+            var w = e.bite * (0.3 + 2.5 * near * near)
+            if special && skill != .novice {
+                switch beh {
+                case .saboteur, .spitter, .screamer: w += n * 0.5
+                case .riot: w *= sim.weaponDef.lobbed || sim.weaponDef.kind == .arc ? 1.5 : 0.5
+                default: break
+                }
+            }
             bins[k] += w
             if k > 0 { bins[k - 1] += w * 0.6 }
             if k < 11 { bins[k + 1] += w * 0.6 }
@@ -260,9 +319,20 @@ public final class Bot {
 
         if let b = sim.boss, sim.inBossFight {
             let def = sim.content.bosses[b.def]
-            consider(b.x, n * 0.25)
-            consider(b.x - def.radius * 0.6, n * 0.2)
-            consider(b.x + def.radius * 0.6, n * 0.2)
+            if b.twins.count == 2 {
+                for (i, t) in b.twins.enumerated() where !t.down {
+                    let o = b.twins[1 - i]
+                    // Skilled bots wear the pair down evenly.
+                    let lead = (t.hp - o.hp) / t.maxHP
+                    var s = n * 0.3 + (abs(sim.squadX - t.x) < 1.5 ? n * 0.1 : 0)
+                    if skill != .novice { s += lead * n * 1.5 }
+                    consider(t.x, s)
+                }
+            } else {
+                consider(b.x, n * 0.25)
+                consider(b.x - def.radius * 0.6, n * 0.2)
+                consider(b.x + def.radius * 0.6, n * 0.2)
+            }
             if def.weakRadius != nil {
                 let key = -b.weakNext
                 if ignored[key] == nil { ignored[key] = rng.unit() < (skill == .novice ? 0.75 : (skill == .average ? 0.35 : 0)) }
@@ -274,6 +344,9 @@ public final class Bot {
         }
 
         consider(sim.squadX, 0.01)
+        if sim.hasPerk(.momentum) && skill != .novice && danger.isEmpty && abs(best - sim.squadX) < 0.5 && !sim.inBossFight {
+            best = clamp(best + dsin(sim.time * 3) * 0.9, lo, hi)
+        }
         if !danger.isEmpty {
             var x = lo
             while x <= hi { consider(x, -abs(x - sim.squadX)); x += 0.5 }
@@ -285,9 +358,10 @@ public final class Bot {
         let closingBase: Float = sim.inBossFight ? 0 : sim.speed
         let threats = sim.barrels.filter { b in
             let d = b.z - sim.squadZ
-            guard b.alive, b.drift == 0, b.style != .bomb, d > -1, d < 12 + sim.halfDepth else { return false }
+            guard b.alive, b.drift == 0 || b.rolling, b.style != .bomb, d > -1, d < 12 + sim.halfDepth else { return false }
             let t = max(0, (d - sim.halfDepth - b.radius) / max(1, closingBase + b.drift))
-            let cap = sim.dps * coverage * sim.weaponDef.structureMultiplier * t
+            let cap = sim.dps * coverage * sm * t
+            if ram > 0 && b.hp - cap < b.maxHP * ram { return false }
             if cap > b.hp * 1.1 && abs(best - b.x) < 1 && abs(sim.squadX - b.x) < 1.5 { return false }
             if skill == .novice {
                 if commitment[b.id] == nil { commitment[b.id] = rng.unit() < 0.8 }
@@ -317,5 +391,38 @@ public final class Bot {
             }
         }
         return out
+    }
+}
+
+extension Bot {
+    /// Plays a run from its start up to `depth` and returns the build carried there,
+    /// so a test can begin partway through a run with a believable squad.
+    public static func headStart(content: Content, depth: Int, seed: UInt64, favorites: [String] = []) -> Loadout? {
+        guard depth > 0, let first = content.run.flatMap({ content.stageIndex($0.start) }) else { return nil }
+        var best: Loadout?, bestDepth = 0
+        for attempt in 0..<8 {
+            // After a few losses on this run's own road, borrow a build from another run.
+            let road = attempt < 3 ? seed : seed &+ UInt64(attempt) &* 7919
+            var sim = Simulation(content: content, stage: first, seed: road)
+            var reached = 0
+            while reached < depth {
+                let b = Bot(skill: .expert, seed: UInt64(attempt * 100 + reached + 1))
+                b.favorites = favorites
+                sim.recordEvents = false
+                let limit = content.rules.tickRate * 600
+                while sim.outcome == .running && sim.tick < limit { b.update(sim); sim.step() }
+                guard let n = sim.nextStage(seed: UInt64(reached + 1)) else { break }
+                sim = n
+                reached += 1
+                // Remember the build as it arrived, in case the next stage is lost.
+                if reached > bestDepth {
+                    var l = sim.loadout
+                    l.score = 0; l.stats = Stats(); l.runSeed = seed
+                    best = l; bestDepth = reached
+                }
+            }
+            if reached == depth { break }
+        }
+        return best
     }
 }

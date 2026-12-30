@@ -8,6 +8,7 @@ import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from meshkit import save
 import models_soldiers, models_zombies, models_bosses, models_units, models_pickups, models_props, models_env
+import models_enemies2, models_bosses2, models_weapons2, models_units2, models_desert
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
@@ -27,7 +28,8 @@ def wanted(n):
 
 
 registry = []
-for mod in (models_soldiers, models_zombies, models_bosses, models_units, models_pickups, models_props, models_env):
+for mod in (models_soldiers, models_zombies, models_bosses, models_units, models_pickups, models_props, models_env,
+            models_enemies2, models_bosses2, models_weapons2, models_units2, models_desert):
     registry += mod.MODELS
 
 models = []

@@ -1,9 +1,33 @@
 import Foundation
 
 extension Simulation {
-    func damageBoss(_ dmg: Float) {
+    /// The part of the boss the squad is shooting at.
+    func bossAimX(_ b: Boss) -> Float {
+        guard !b.twins.isEmpty else { return b.x }
+        var best = b.x, bd = Float.greatestFiniteMagnitude
+        for t in b.twins where !t.down && abs(t.x - squadX) < bd { bd = abs(t.x - squadX); best = t.x }
+        return best
+    }
+
+    func exposeTime(_ def: BossDef) -> Float { (def.exposeAfter ?? 30) * (stage.plan?.bossHold ?? 1) }
+
+    func damageBoss(_ dmg: Float, x: Float? = nil) {
         guard var b = boss, b.mode != .dead else { return }
-        b.hp -= dmg
+        stats.damage[tac.source.rawValue] += max(0, min(dmg, b.hp))
+        if !b.twins.isEmpty {
+            let ax = x ?? bossAimX(b)
+            var k = -1, bd = Float.greatestFiniteMagnitude
+            for i in b.twins.indices where !b.twins[i].down && abs(b.twins[i].x - ax) < bd { bd = abs(b.twins[i].x - ax); k = i }
+            guard k >= 0 else { return }
+            b.twins[k].hp -= dmg
+            b.twins[k].lastHit = tick
+            if b.twins[k].hp <= 0 {
+                b.twins[k].hp = 0
+                b.twins[k].reviveAt = tick + ticks(content.bosses[b.def].pair ?? 8)
+                cue(.twinDown, b.twins[k].x, b.z)
+            }
+            b.hp = b.twins.reduce(0) { $0 + $1.hp }
+        } else { b.hp -= dmg }
         b.lastHit = tick
         boss = b
         if b.hp <= 0 { killBoss() }
@@ -12,6 +36,7 @@ extension Simulation {
     func damageArm(_ dmg: Float) {
         guard var b = boss, b.mode != .dead, b.hasArm else { return }
         let def = content.bosses[b.def]
+        stats.damage[tac.source.rawValue] += max(0, min(dmg, b.armHP))
         b.armHP -= dmg
         b.armLastHit = tick
         b.hp -= dmg * 0.5
@@ -20,6 +45,7 @@ extension Simulation {
         if b.armHP <= 0 {
             emit(.armBroken(x: b.x + (def.armOffset ?? 2), z: b.z - def.radius))
             hazards.removeAll { !$0.done }
+            for g in gates.indices { gates[g].hijackAt = 0 }
             b.hp -= b.maxHP * (def.armBreakDamage ?? 0.1)
             b.mode = .recover
             b.modeStart = tick
@@ -47,7 +73,7 @@ extension Simulation {
         gates.removeAll()
         emit(.bossDied(x: b.x, z: b.z))
         if mods.has(.medic) {
-            let lost = stats.lostToHorde + stats.lostToBarrels + stats.lostToBoss + stats.lostToStrikes
+            let lost = stats.lostToHorde + stats.lostToBarrels + stats.lostToBoss + stats.lostToStrikes + stats.lostToHazards
             let back = Int((Float(lost) * mods.p(.medic)).rounded())
             if back > 0 { addSoldiers(back); trigger(.medic) }
         }
@@ -56,6 +82,7 @@ extension Simulation {
             pace = 0
             exitAt = tick + ticks(1.8)
             for i in projectiles.indices { projectiles[i].alive = false }
+            obstacles.removeAll(); amps.removeAll(); zones.removeAll(); tac.pendingSpawns.removeAll()
             openExit()
         }
     }
@@ -99,31 +126,55 @@ extension Simulation {
             b.weakX = spots[(cur + 1 + rng.int(2)) % 3]
             b.weakNext = tick + ticks(def.weakPeriod ?? 4)
         }
-        if let t = def.exposeAfter, !b.exposed, Float(tick - bossStartTick) * dt > t {
+        if def.exposeAfter != nil, !b.exposed, Float(tick - bossStartTick) * dt > exposeTime(def) {
             b.exposed = true
             emit(.bossExposed)
         }
+        var drain: Float = 0
         if b.exposed {
             // An exposed boss also crumbles on its own, which bounds the length of any fight.
-            let t = Float(tick - bossStartTick) * dt - (def.exposeAfter ?? 30)
-            if t > 6 {
-                b.hp -= b.maxHP * 0.012 * (t - 6) * dt
-                if b.hp <= 0 { boss = b; killBoss(); return }
-            }
+            let t = Float(tick - bossStartTick) * dt - exposeTime(def)
+            if t > 6 { drain += b.maxHP * 0.012 * (t - 6) * dt }
         }
         if b.chill > 0 { b.chill -= dt }
         if b.burn > 0 {
             b.burn -= dt
-            b.hp -= b.burnDPS * dt
+            drain += b.burnDPS * dt
+            stats.damage[DamageSource.reactions.rawValue] += b.burnDPS * dt
             if b.burn <= 0 { b.burnDPS = 0 }
-            if b.hp <= 0 { boss = b; killBoss(); return }
         }
+        if b.twins.isEmpty { b.hp -= drain } else {
+            for i in b.twins.indices {
+                if !b.twins[i].down { b.twins[i].hp = max(0, b.twins[i].hp - drain) }
+                if b.twins[i].down && b.twins[i].reviveAt == 0 { b.twins[i].reviveAt = tick + ticks(def.pair ?? 8) }
+                if b.twins[i].down && tick >= b.twins[i].reviveAt && !b.exposed && b.twins.contains(where: { !$0.down }) {
+                    b.twins[i].hp = b.twins[i].maxHP * 0.4
+                    b.twins[i].reviveAt = 0
+                    cue(.twinUp, b.twins[i].x, b.z)
+                }
+                if !b.twins[i].down { b.twins[i].reviveAt = 0 }
+                let home: Float = i == 0 ? -2.7 : 2.7
+                b.twins[i].x = home + dsin(time * 0.7 + Float(i) * 2) * 0.6
+            }
+            b.hp = b.twins.reduce(0) { $0 + $1.hp }
+        }
+        if b.hp <= 0 { boss = b; killBoss(); return }
 
         // Advance and track.
         let gap = b.z - squadZ
-        if gap > def.minDistance && b.mode != .windup { b.z -= ph.speed * dt }
-        if b.mode != .windup { b.x += clamp(squadX * 0.5 - b.x, -1.2 * dt, 1.2 * dt) }
-        if gap <= def.minDistance + 0.05 {
+        let rushing = b.current?.kind == .rush
+        if rushing && b.mode == .windup, let h = hazards.last(where: { $0.kind == .rush && !$0.done }) {
+            let left = Float(b.modeEnd - tick) * dt
+            if left < 0.4 { b.z -= (b.z - (squadZ + def.radius + 2)) * min(1, dt / max(dt, left)) }
+            b.x += (h.x - b.x) * min(1, dt * 6)
+        } else if rushing && b.mode == .recover {
+            b.z += (b.rushFrom - b.z) * min(1, dt * 3)
+        } else {
+            if gap > def.minDistance && b.mode != .windup { b.z -= ph.speed * dt }
+            if let hx = b.homeX { b.x += clamp(hx - b.x, -4 * dt, 4 * dt) }
+            else if b.mode != .windup && b.twins.isEmpty { b.x += clamp(squadX * 0.5 - b.x, -1.2 * dt, 1.2 * dt) }
+        }
+        if gap <= def.minDistance + 0.05 && !rushing {
             b.crush += max(2, 100 * b.squadScale * def.crushPerSecond) * dt
             if b.crush >= 1 {
                 let n = Int(b.crush)
@@ -160,6 +211,8 @@ extension Simulation {
                     b.mode = .windup
                     b.modeStart = tick
                     b.modeEnd = tick + ticks(a.windup)
+                    if a.kind == .rush { b.rushFrom = b.z }
+                    if a.kind == .flood { b.homeX = squadX >= 0 ? 2.4 : -2.4 }
                     beginAttack(a, boss: b, hitAt: b.modeEnd)
                     emit(.bossWindup(kind: a.kind))
                 } else {
@@ -178,7 +231,7 @@ extension Simulation {
 
     /// Escort bites and supply drops are authored for a squad of 100. Each stage fixes the
     /// scale in its data, so the numbers never depend on how the player is doing.
-    func escortBite(_ def: BossDef, _ b: Boss) -> Float { (def.summonBite ?? 1) * b.squadScale }
+    func escortBite(_ def: BossDef, _ b: Boss) -> Float { (def.summonBite ?? 1) * b.squadScale * (stage.plan?.bossBite ?? 1) }
 
     func addHazard(x: Float, half: Float, hitAt: Int, loss: Float) {
         // Always leave a gap the whole formation fits through, on the roomier side.
@@ -212,8 +265,36 @@ extension Simulation {
         case .sweep:
             let half = rules.roadHalfWidth / 2
             addHazard(x: squadX >= 0 ? half : -half, half: half, hitAt: hitAt, loss: a.loss ?? 0.5)
+        case .flood:
+            // Water covers the half of the road the boss climbed onto and stays for a while.
+            let half = rules.roadHalfWidth / 2
+            let cx: Float = (b.homeX ?? squadX) >= 0 ? half : -half
+            addHazard(x: cx, half: half, hitAt: hitAt, loss: a.loss ?? 0.3)
+            hazards[hazards.count - 1].kind = .flood
+            hazards[hazards.count - 1].linger = ticks(a.duration ?? 4)
+        case .rush:
+            addHazard(x: squadX, half: (a.width ?? 4) / 2, hitAt: hitAt, loss: a.loss ?? 0.5)
+            hazards[hazards.count - 1].kind = .rush
+        case .hijack:
+            // One wide gate drifts in. The boss marks it, then rewrites it as a penalty.
+            let k = b.squadScale
+            let v = max(3, Int(Float(a.gates?.first?.add ?? 15) * k))
+            let top = max(v, Int(Float(a.gates?.first?.max ?? 20) * k))
+            let per = (a.gates?.first?.perPoint ?? 20) * b.hpScale / k
+            let def = content.bosses[b.def]
+            let z = max(b.z - def.radius - 1, squadZ + 16)
+            spawnGates([GateDef(x: clamp(squadX, -2.5, 2.5), width: 4.5, add: v, perPoint: per, max: top)], z: z, drift: 3.2)
+            gates[gates.count - 1].hijackAt = hitAt
         default: break
         }
+    }
+
+    func hijack(_ i: Int) {
+        gates[i].hijackAt = 0
+        gates[i].hijacked = true
+        gates[i].value = -max(3, abs(gates[i].maxValue))
+        gates[i].progress = 0
+        cue(.hijack, gates[i].x, gates[i].z)
     }
 
     func finishAttack(_ a: AttackDef, boss b: Boss) {
@@ -246,22 +327,38 @@ extension Simulation {
     }
 
     func updateHazards() {
-        for i in hazards.indices where !hazards[i].done && tick >= hazards[i].hitAt {
+        // An airstrike earned by a dodge can kill the boss, which clears every hazard.
+        for i in hazards.indices where i < hazards.count && hazards[i].done && hazards[i].linger > 0 {
+            hazards[i].linger -= 1
+            let h = hazards[i]
+            if h.linger == 0 { hazards[i].hitAt = tick; continue }
+            let inside = soldiers.filter { abs($0.x - h.x) < h.halfWidth }.count
+            guard inside > 0 else { continue }
+            hazards[i].accum += Float(inside) / Float(max(1, soldiers.count)) * Float(count) * h.loss * 0.5 * dt
+            if hazards[i].accum >= 1 {
+                let n = Int(hazards[i].accum)
+                hazards[i].accum -= Float(n)
+                removeSoldiers(n, cause: .flood, near: (h.x, squadZ))
+            }
+        }
+        for i in hazards.indices where !hazards[i].done && hazards[i].kind == .charge {
+            // The telegraph lasts until the charger is through.
+            if tick > hazards[i].hitAt + ticks(2) { hazards[i].done = true }
+        }
+        for i in hazards.indices where i < hazards.count && !hazards[i].done && hazards[i].kind != .charge && tick >= hazards[i].hitAt {
             hazards[i].done = true
             let h = hazards[i]
-            if let z = h.z { emit(.strike(x: h.x, z: z, halfWidth: h.halfWidth)) }
+            let cause: LossCause = h.kind == .spit ? .spit : h.kind == .flood ? .flood : (h.z == nil ? .slam : .strike)
+            if h.kind == .spit { cue(.acid, h.x, squadZ) }
+            else if h.kind == .flood { cue(.flood, h.x, squadZ) }
+            else if let z = h.z { emit(.strike(x: h.x, z: z, halfWidth: h.halfWidth)) }
             else { emit(.bossSlam(x: h.x, halfWidth: h.halfWidth)) }
             guard !soldiers.isEmpty else { continue }
             let per = Float(count) / Float(soldiers.count)
             var inside: [Int] = []
             for (j, s) in soldiers.enumerated() where abs(s.x - h.x) < h.halfWidth { inside.append(j) }
             if inside.isEmpty {
-                if h.wasInside {
-                    stats.dodges += 1
-                    score += rules.scorePerDodge
-                    boostUntil = tick + ticks(rules.dodgeBoostTime * (1 + mods.p(.sidestep)))
-                    emit(.closeDodge)
-                }
+                if h.wasInside { awardDodge(x: h.x) }
                 continue
             }
             var raw = min(count, max(1, Int((Float(inside.count) * per * h.loss).rounded(.up))))
@@ -270,17 +367,17 @@ extension Simulation {
                 supports[t].armor -= Float(s); supports[t].lastHit = tick
                 stats.absorbed += s; raw -= s
             }
-            let loss = soak(raw, at: (h.x, squadZ))
-            let bodies = min(inside.count, soldiers.count - min(count - loss, rules.maxBodies))
+            let loss = soak(amplifyLoss(raw), at: (h.x, squadZ))
+            let bodies = min(inside.count, soldiers.count - min(count - loss, bodyCap))
             var drop = Set<Int>()
             for k in 0..<max(0, bodies) {
                 let j = inside[k * inside.count / max(1, bodies)]
                 drop.insert(j)
-                emit(.soldierLost(x: soldiers[j].x, z: soldiers[j].z, cause: h.z == nil ? .slam : .strike))
+                emit(.soldierLost(x: soldiers[j].x, z: soldiers[j].z, cause: cause))
             }
             soldiers = soldiers.enumerated().filter { !drop.contains($0.offset) }.map { $0.element }
+            noteLoss(loss, cause)
             count -= loss
-            if h.z == nil { stats.lostToBoss += loss } else { stats.lostToStrikes += loss }
             if loss > 0 { provoke() }
             syncSoldiers()
         }

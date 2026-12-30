@@ -181,7 +181,7 @@ def mix(d, *parts):
 
 def sfx(name, d=None, r=1.0, lo=0, hi=0, start=0.0, out=None, k=0.0):
     """Load an effect sample, pitch it, filter it, trim it and level it."""
-    x = rate(raw('sfx/' + name), r)
+    x = rate(raw(name if '/' in name else 'sfx/' + name), r)
     if lo or hi: x = filt(x, lo, hi)
     if d is not None or start: x = cut(x, d if d is not None else len(x) / SR, start, out)
     if k: x = decay(x, k)

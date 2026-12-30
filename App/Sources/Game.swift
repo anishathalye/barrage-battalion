@@ -24,6 +24,18 @@ struct RunResult {
     var plan: RunPlan?
     /// Threat level this win opened.
     var opened: Int?
+    var earned: [IntelLine] = []
+    var commander: String?
+    /// Position of the costliest moment along the timeline, 0...1.
+    var mark: Float?
+}
+
+/// The weapon in hand and how close it is to a prototype.
+struct WeaponHUD: Equatable {
+    var item: BuildItem
+    var parts: [Bool] = []
+    var stance: Float = 0
+    var leader: BuildItem?
 }
 
 struct Banner: Equatable { var title: String; var sub: String; var danger: Bool; var id: Int }
@@ -66,21 +78,37 @@ final class GameModel: ObservableObject {
     var runsPlayed = 0
     var threatCleared = -1
     var debugUnlock = false
+    @Published var weaponHUD: WeaponHUD?
+    @Published var commander = 0
+    /// A locked commander being looked at.
+    @Published var browsing: Int?
+    @Published var showManual = false
+    var commanders: [CommanderDef] = []
+    var actReached = 0
+    var records: [String: Int] = [:]
+    var medals = Set<String>()
+    var found = Set<String>()
+    var intel: Intel?
+    var protoHint: String?
+    /// Records from the earlier three-stage run stay behind under their old keys.
+    let savePrefix = "v2."
+    func key(_ i: Int) -> String { (stages[i].route == nil ? "" : savePrefix) + stages[i].id }
 
     func load(_ c: Content) {
         stages = c.stages
         operations = c.operations
         run = c.run
         runStart = c.run.flatMap { c.stageIndex($0.start) }
-        best = stages.map { d.integer(forKey: "best." + $0.id) }
-        grades = stages.map { d.string(forKey: "grade." + $0.id) ?? "" }
+        best = stages.indices.map { d.integer(forKey: "best." + key($0)) }
+        grades = stages.indices.map { d.string(forKey: "grade." + key($0)) ?? "" }
+        loadRecords(c)
         sfx = d.object(forKey: "sfx") as? Bool ?? true
         music = d.object(forKey: "music") as? Bool ?? true
         haptics = d.object(forKey: "haptics") as? Bool ?? true
         loadLadder()
         selected = operations[min(operations.count - 1, unlocked)]
         // The run is the headline mode once the player has finished the first operation.
-        runSelected = runStart != nil && (d.object(forKey: "runSelected") as? Bool ?? (best[operations[0]] > 0))
+        runSelected = runStart != nil && (d.object(forKey: savePrefix + "runSelected") as? Bool ?? true)
     }
     /// Position in `operations` of the furthest open stage.
     var unlocked: Int {
@@ -88,7 +116,7 @@ final class GameModel: ObservableObject {
         while i < operations.count - 1 && best[operations[i]] > 0 { i += 1 }
         return i
     }
-    func rememberMode() { d.set(runSelected, forKey: "runSelected") }
+    func rememberMode() { d.set(runSelected, forKey: savePrefix + "runSelected") }
     func save() {
         d.set(sfx, forKey: "sfx"); d.set(music, forKey: "music"); d.set(haptics, forKey: "haptics")
         game?.applySettings()
@@ -96,7 +124,7 @@ final class GameModel: ObservableObject {
     func record(_ i: Int, score: Int, grade: String) -> Bool {
         guard score > best[i] else { return false }
         best[i] = score; grades[i] = grade
-        d.set(score, forKey: "best." + stages[i].id); d.set(grade, forKey: "grade." + stages[i].id)
+        d.set(score, forKey: "best." + key(i)); d.set(grade, forKey: "grade." + key(i))
         return true
     }
 }
@@ -157,7 +185,7 @@ final class Game: NSObject, MTKViewDelegate {
     }
 
     /// Launch options for testing: -stage N -bot expert -skip SECONDS -speed X -fps -unlock
-    /// -route 0|1 -fav id,id -kit id,id -events -seed N -threat N -twist N -daily
+    /// -route 0|1 -fav id,id -kit id,id -events -seed N -threat N -twist N -daily -commander id -manual -results
     private func parseArgs() {
         let a = UserDefaults.standard
         logFPS = CommandLine.arguments.contains("-fps")
@@ -173,14 +201,17 @@ final class Game: NSObject, MTKViewDelegate {
         if let s = a.string(forKey: "seed").flatMap({ UInt64($0) }) { nextSeed = s }
         if a.object(forKey: "threat") != nil { model.threat = max(0, min(model.maxThreat, a.integer(forKey: "threat"))); model.threatOpen = max(model.threatOpen, model.threat) }
         if CommandLine.arguments.contains("-daily") { model.daily = true }
-        if CommandLine.arguments.contains("-unlock") || a.object(forKey: "threat") != nil || model.daily { model.runSelected = model.runStart != nil }
+        if let k = a.string(forKey: "commander").flatMap({ content.commanderIndex($0) }) { model.debugUnlock = true; model.commander = k }
+        if CommandLine.arguments.contains("-manual") { model.showManual = true }
+        if CommandLine.arguments.contains("-unlock") || a.object(forKey: "threat") != nil || a.object(forKey: "commander") != nil || model.daily { model.runSelected = model.runStart != nil }
         replan()
         if a.float(forKey: "speed") > 0 { speedup = a.float(forKey: "speed") }
         let st = a.integer(forKey: "stage")
         guard st > 0 else { return }
         autoplay = a.string(forKey: "bot").flatMap { BotSkill(rawValue: $0) }
-        if a.object(forKey: "seed") != nil || a.object(forKey: "threat") != nil || a.object(forKey: "twist") != nil || model.daily {
+        if a.object(forKey: "seed") != nil || a.object(forKey: "threat") != nil || a.object(forKey: "twist") != nil || a.object(forKey: "commander") != nil || model.daily {
             var p = model.plan
+            p.commander = model.commander
             if p.day == 0 { p.seed = a.object(forKey: "seed") != nil ? nextSeed : guidedSeed; p.threat = model.threat; p.twist = content.twist(for: p.seed) }
             if a.object(forKey: "twist") != nil { p.twist = a.integer(forKey: "twist") }
             testPlan = p
@@ -189,11 +220,11 @@ final class Game: NSObject, MTKViewDelegate {
         start(min(st, content.stages.count) - 1)
         let skip = a.float(forKey: "skip")
         if skip > 0 {
-            let b = makeBot(.expert, seed: 1)
+            var b = makeBot(.expert, seed: 1)
             var left = skip
             sim.recordEvents = false
             while left > 0 {
-                if sim.continuesRun, let n = sim.nextStage(seed: 1) { sim = n; sim.recordEvents = false }
+                if sim.continuesRun, let n = sim.nextStage(seed: 1) { sim = n; sim.recordEvents = false; b = makeBot(.expert, seed: 1) }
                 guard sim.outcome == .running else { break }
                 b.update(sim); sim.step(); left -= sim.dt
             }
@@ -205,8 +236,19 @@ final class Game: NSObject, MTKViewDelegate {
             scene.zoom = scene.targetZoom
             let (p, t) = scene.camTarget(); scene.camPos = p; scene.camAt = t
             if sim.gates.contains(where: { $0.slide != 0 && !$0.used && $0.z - sim.squadZ < 34 }) { showHint("slide", "Follow the sliding gate to catch it") }
-        if sim.inBossFight, let bs = sim.boss { model.bossName = content.bosses[bs.def].name }
+            if sim.inBossFight, let bs = sim.boss { model.bossName = content.bosses[bs.def].name }
             model.banner = nil
+        }
+        if CommandLine.arguments.contains("-results") {
+            sim.recordEvents = false
+            while true {
+                let b = makeBot(.expert, seed: 1)
+                while sim.outcome == .running { b.update(sim); sim.step() }
+                guard let n = sim.nextStage(seed: 1) else { break }
+                sim = n; sim.recordEvents = false
+            }
+            scene.reset(sim)
+            finish()
         }
     }
 
@@ -239,7 +281,9 @@ final class Game: NSObject, MTKViewDelegate {
 
     private func startAttract() {
         seed += 1
-        sim = Simulation(content: content, stage: model.runSelected ? (model.runStart ?? model.selected) : model.selected, seed: seed)
+        let led = model.runSelected ? content.forRun(commander: model.plan.commander) : content
+        sim = Simulation(content: led, stage: model.runSelected ? (model.runStart ?? model.selected) : model.selected, seed: seed)
+        selectMusic()
         let b = Bot(skill: .expert, seed: seed)
         sim.recordEvents = false
         while sim.time < 22 && sim.outcome == .running { b.update(sim); sim.step() }
@@ -268,12 +312,26 @@ final class Game: NSObject, MTKViewDelegate {
         startAttract()
     }
 
-    func deploy() { replan(); start(model.runSelected ? (model.runStart ?? model.selected) : model.selected) }
+    private func selectMusic() { audio.select(track: content.region(sim.stage.region)?.music ?? "harbor") }
+
+    func pickCommander(_ i: Int) {
+        click()
+        guard model.commanderOpen(i) else { model.browsing = i; return }
+        model.browsing = nil
+        guard i != model.commander else { return }
+        model.commander = i
+        if !model.debugUnlock { model.d.set(i, forKey: model.savePrefix + "commander") }
+        replan()
+        startAttract()
+    }
+
+    func deploy() { model.browsing = nil; replan(); start(model.runSelected ? (model.runStart ?? model.selected) : model.selected) }
     /// Restarting from the pause screen replays the same road.
     func restart() { start(runRoot, plan: model.activePlan) }
 
     func replay(_ p: RunPlan?) {
         if let p = p, p.day == 0, p.threat != model.threat { model.threat = p.threat; model.saveLadder() }
+        if let p = p, p.day == 0, model.commanderOpen(p.commander) { model.commander = p.commander }
         replan()
         start(runRoot)
     }
@@ -281,11 +339,12 @@ final class Game: NSObject, MTKViewDelegate {
     private func replan() {
         if model.daily && model.ladderOpen {
             let day = RunPlan.today(), s = content.dailySeed(day)
-            model.plan = RunPlan(seed: s, threat: content.dailyThreat, twist: content.twist(for: s), day: day)
+            model.plan = RunPlan(seed: s, threat: content.dailyThreat, twist: content.twist(for: s), day: day,
+                                 commander: Int((s >> 7) % UInt64(max(1, content.commanderDefs.count))))
         } else if model.guided && model.threat == 0 {
-            model.plan = RunPlan()
+            model.plan = RunPlan(commander: model.commander)
         } else {
-            model.plan = RunPlan(seed: nextSeed, threat: model.threat, twist: content.twist(for: nextSeed))
+            model.plan = RunPlan(seed: nextSeed, threat: model.threat, twist: content.twist(for: nextSeed), commander: model.commander)
         }
     }
 
@@ -307,22 +366,34 @@ final class Game: NSObject, MTKViewDelegate {
         if content.stages[i].route == nil { model.selected = i; model.runSelected = false } else { model.runSelected = true }
         seed += 1
         var kit: Loadout?
-        if !testKit.isEmpty {
+        let depth = content.stages[i].route?.depth ?? 0
+        let p = again ?? testPlan ?? (autoplay == nil ? model.plan : RunPlan())
+        let led = content.stages[i].route != nil ? content.forRun(threat: p.threat, twist: p.twist, commander: p.commander) : content
+        if !testKit.isEmpty || depth > 0 {
             let st = content.stages[i]
-            var l = Loadout(count: st.startSquad, weapon: content.weaponIndex(st.startWeapon) ?? 0)
-            l.attachments = testKit.compactMap { content.attachmentIndex($0) }
-            l.perks = testKit.compactMap { content.perkIndex($0) }
-            l.supports = testKit.compactMap { content.supportIndex($0) }
+            let w = testKit.compactMap { content.weaponIndex($0) }.first
+            var l = Loadout(count: st.startSquad, weapon: w ?? content.weaponIndex(st.startWeapon) ?? 0)
+            // Starting partway through a run, for testing: bring the build a bot carried that far.
+            if depth > 0 {
+                if let h = Bot.headStart(content: led, depth: depth, seed: p.seed, favorites: botFavs) {
+                    l = h
+                    if let w = w { l.damageMult *= led.weapons[h.weapon].dps / led.weapons[w].dps; l.weapon = w }
+                } else if let plan = st.plan { l.damageMult = plan.power / led.weapons[l.weapon].dps }
+            }
+            if let n = testKit.compactMap({ Int($0) }).first { l.count = n }
+            let att = testKit.compactMap { content.attachmentIndex($0) }, sup = testKit.compactMap { content.supportIndex($0) }
+            if !att.isEmpty { l.attachments = att }
+            if !sup.isEmpty { l.supports = sup }
+            l.perks += testKit.compactMap { content.perkIndex($0) }.filter { !l.perks.contains($0) }
             kit = l
         }
         if content.stages[i].route != nil {
-            let p = again ?? testPlan ?? (autoplay == nil ? model.plan : RunPlan())
             model.activePlan = p
             model.activeMods = content.runMods(threat: p.threat, twist: p.twist)
-            sim = Simulation(content: content.forRun(threat: p.threat, twist: p.twist), stage: i, seed: p.seed, loadout: kit)
+            sim = Simulation(content: led, stage: i, seed: p.seed, loadout: kit)
             if p.seed == nextSeed { nextSeed = UInt64.random(in: 2...UInt64(UInt32.max)) }
             replan()
-            log("run seed \(p.seed) threat \(p.threat) twist \(p.twist)")
+            log("run seed \(p.seed) threat \(p.threat) twist \(p.twist) commander \(p.commander)")
         } else {
             model.activePlan = nil; model.activeMods = []
             sim = Simulation(content: content, stage: i, seed: autoplay == nil ? seed &+ UInt64(Date().timeIntervalSince1970) : 1, loadout: kit)
@@ -334,22 +405,51 @@ final class Game: NSObject, MTKViewDelegate {
         model.screen = .playing
         audio.play("start", vol: 0.6)
         haptics.hit()
-        var sub = sim.isRun ? "\((content.run?.name ?? "Run").uppercased()) · \(model.runStep ?? "")" : "STAGE \((model.operations.firstIndex(of: i) ?? i) + 1) · HARBOR SPAN"
+        var sub = sim.isRun ? (actTitle.map { "\($0) · " } ?? "") + (model.runStep ?? "") : "STAGE \((model.operations.firstIndex(of: i) ?? i) + 1) · HARBOR SPAN"
         if let p = model.activePlan, p.threat > 0 || p.day > 0 { sub = (p.day > 0 ? "DAILY RUN · " : "") + "THREAT \(p.threat)" }
         showBanner(sim.stage.name.uppercased(), sub, danger: false, time: 2.2)
-        if let t = sim.twist { showHint("start", "\(t.name): \(t.desc)", 5) }
+        let lead = (sim.content.commander ?? 0) > 0 ? sim.leader.map { "\($0.name): \($0.desc)" } : nil
+        if let t = sim.twist { showHint("start", (lead.map { $0 + "\n" } ?? "") + "\(t.name): \(t.desc)", 5) }
+        else if let l = lead { showHint("start", l, 4.5) }
         else if let h = sim.stage.hint, !sim.isRun || sim.runSeed == guidedSeed { showHint("start", h, 4.5) }
         UIApplication.shared.isIdleTimerDisabled = true
     }
 
     private func enterStage() {
         scene.reset(sim)
+        selectMusic()
+        model.intel = Intel(sim.content, sim.intel)
+        refreshWeapon()
         acc = 0; endT = 0; hudT = 0
         clearHUD()
         model.progress = 0
         model.build = BuildItem.all(sim)
         model.armor = Int(sim.armor)
         model.runStep = sim.stage.route.map { "STAGE \($0.depth + 1)/\(content.run?.length ?? 3)" }
+    }
+
+    private var actTitle: String? {
+        guard let d = sim.stage.route?.depth, let acts = content.run?.acts else { return nil }
+        let a = content.act(of: d)
+        return "ACT \(a + 1) · \(acts[a].name.uppercased())"
+    }
+
+    private func refreshWeapon() {
+        guard sim.isRun else { if model.weaponHUD != nil { model.weaponHUD = nil }; model.protoHint = nil; return }
+        let c = sim.content
+        var h = WeaponHUD(item: BuildItem(weapon: sim.weapon, c))
+        h.leader = sim.leader.map { BuildItem(leader: $0) }
+        model.protoHint = nil
+        if let p = sim.protoParts, let def = c.weapons[p.weapon].proto {
+            h.parts = p.parts
+            let need = [c.weaponIndex(def.base).map { c.weapons[$0].name }, c.attachmentIndex(def.attachment).map { c.attachmentDefs[$0].name },
+                        c.perkIndex(def.perk).map { c.perkDefs[$0].name }]
+            let missing = zip(need, p.parts).filter { !$0.1 }.compactMap { $0.0 }
+            let name = model.seen("w." + c.weapons[p.weapon].id) ? c.weapons[p.weapon].name : "a prototype"
+            model.protoHint = missing.isEmpty ? "\(name.prefix(1).uppercased() + name.dropFirst()) assembles in act 2." : "Add \(missing.joined(separator: " and ")) to assemble \(name)."
+        }
+        h.stance = (sim.stanceCharge * 10).rounded() / 10
+        if h != model.weaponHUD { model.weaponHUD = h }
     }
 
     private func advance() {
@@ -360,9 +460,10 @@ final class Game: NSObject, MTKViewDelegate {
         enterStage()
         scene.zoom = scene.targetZoom
         let (p, t) = scene.camTarget(); scene.camPos = p; scene.camAt = t
-        model.carry = StageCarry(title: sim.stage.name.uppercased(), stage: model.runStep ?? "", squad: sim.count,
-                                 weapon: sim.weaponDef.name, items: model.build)
-        carryT = 3.2
+        let newAct = content.run?.acts?.contains { $0.first == sim.stage.route?.depth } ?? false
+        model.carry = StageCarry(title: sim.stage.name.uppercased(), stage: model.runStep ?? "", squad: sim.headcount,
+                                 weapon: sim.weaponDef.name, items: model.build, act: newAct ? actTitle : nil, intel: model.intel, leader: model.weaponHUD?.leader)
+        carryT = newAct ? 4.6 : 3.8
         audio.play("start", vol: 0.6)
         log("stage \(sim.stage.id)")
     }
@@ -467,7 +568,7 @@ final class Game: NSObject, MTKViewDelegate {
         let ch = sim.outcome == .running ? ChoiceRow(sim) : nil
         if ch != model.choice {
             if let c = ch, let o = model.choice, c.selected != o.selected { audio.play("click", vol: 0.6, pitch: 1.3); haptics.tick() }
-            if let c = ch, model.choice == nil { log("choice \(c.title)") }
+            if let c = ch, model.choice == nil { log("choice \(c.title)"); if sim.exiting { model.toast = nil } }
             model.choice = ch
         }
         hudT -= real
@@ -477,6 +578,7 @@ final class Game: NSObject, MTKViewDelegate {
             let s = sim.streak >= 100 ? sim.streak / 10 * 10 : 0
             if s != model.streak { model.streak = s }
             if Int(sim.armor) != model.armor { model.armor = Int(sim.armor) }
+            refreshWeapon()
             contextualHints()
             let c = Float(sim.count)
             if sim.outcome == .running {
@@ -494,6 +596,7 @@ final class Game: NSObject, MTKViewDelegate {
     }
 
     private func contextualHints() {
+        if model.hint == nil && autoplay == nil { tacticHints() }
         if sim.barrels.contains(where: { $0.group != 0 && $0.z - sim.squadZ < 34 }) { showHint("linked", "Linked barrels: break one and the other is lost") }
         if sim.barrels.contains(where: { $0.style == .cage && $0.z - sim.squadZ < 34 }) { showHint("cage", "Break the cage to free a support unit") }
         if sim.inBossFight, let b = sim.boss, content.bosses[b.def].weakRadius != nil, model.hint == nil, shownHints.contains("arm") {
@@ -509,6 +612,24 @@ final class Game: NSObject, MTKViewDelegate {
         }
     }
 
+    private func tacticHints() {
+        for e in sim.enemies where e.z - sim.squadZ < 34 {
+            let d = content.enemies[e.def]
+            if d.special, let t = d.desc, !shownHints.contains(d.id) { showHint(d.id, "\(d.name): \(t)", 3.8); return }
+            if e.mutation == .armor && !shownHints.contains("armor") { showHint("armor", "Armored elite: blasts and heavy rounds break through", 3.4); return }
+            if e.mutation == .split && !shownHints.contains("split") { showHint("split", "Splitting elite: it bursts into a pack when killed", 3.4); return }
+        }
+        if sim.obstacles.contains(where: { $0.kind == .spikes && $0.z - sim.squadZ < 30 }) { showHint("spikes", "Spike strips! Steer around them"); return }
+        if sim.obstacles.contains(where: { $0.kind == .wreck && $0.z - sim.squadZ < 30 }) { showHint("wreck", "Wrecks split the road. Pick a side early"); return }
+        if sim.amps.contains(where: { $0.z - sim.squadZ < 30 }) { showHint("amp", "Fire through the amplifier gate for extra damage"); return }
+        if let h = model.protoHint, model.weaponHUD?.parts.filter({ $0 }).count == 2 { showHint("proto" + h, h, 3.8) }
+    }
+
+    private var roar: String {
+        if let s = sim.boss.flatMap({ content.bosses[$0.def].sound }), audio.has("roar_" + s) { return "roar_" + s }
+        return "roar"
+    }
+
     private func ambience(_ dt: Float) {
         guard sim.outcome == .running else { return }
         groanT -= dt
@@ -520,7 +641,7 @@ final class Game: NSObject, MTKViewDelegate {
         }
         if let b = sim.boss, b.mode == .idle || b.mode == .recover {
             stepT -= dt
-            if stepT <= 0 { stepT = 0.98; audio.play("step", vol: 0.35, jitter: 0.1) }
+            if stepT <= 0 { stepT = 0.98; audio.play(content.bosses[b.def].id == "dredger" ? "mechstep" : "step", vol: 0.35, jitter: 0.1) }
         }
     }
 
@@ -535,19 +656,33 @@ final class Game: NSObject, MTKViewDelegate {
         let grade = run ? sim.runGrade : sim.grade
         var nb = won && autoplay == nil && day == 0 ? model.record(i, score: score, grade: grade) : false
         var opened: Int?
+        var earned: [IntelLine] = []
         if let p = plan, autoplay == nil || testPlan != nil {
             if day > 0 { nb = won && score > prev }
             opened = model.finishRun(p, won: won, score: score)
+            earned = model.file(RunRecord(sim))
+            if !earned.isEmpty || opened != nil { audio.play("unlock", vol: 0.7, delay: 0.5) }
             replan()
         }
         let next = !run && model.operations.contains(i + 1)
         clearHUD()
         model.result = RunResult(won: won, stage: sim.stageIndex, grade: grade, score: score, best: max(prev, won ? score : 0),
-                                 newBest: nb && prev > 0, survivors: sim.count, stats: run ? sim.totalStats : sim.stats, progress: sim.progress,
+                                 newBest: nb && prev > 0, survivors: sim.headcount, stats: run ? sim.totalStats : sim.stats, progress: sim.progress,
                                  hasNext: next, title: run ? (content.run?.name ?? sim.stage.name) : sim.stage.name, isRun: run,
-                                 retry: run ? runRoot : i, items: BuildItem.all(sim), path: run ? sim.path.map { content.stages[$0].name } : [], plan: plan, opened: opened)
+                                 retry: run ? runRoot : i, items: BuildItem.all(sim), path: run ? sim.path.map { content.stages[$0].name } : [], plan: plan, opened: opened, earned: earned,
+                                 commander: sim.leader?.name, mark: run ? worstMark() : nil)
         model.screen = .results
         audio.music(0.4, 0.15, 0)
+    }
+
+    private func worstMark() -> Float? {
+        let s = sim.totalStats
+        guard let w = s.worst, let k = s.log.firstIndex(where: { $0.stage == w.stage }) else { return nil }
+        let total = s.log.reduce(0) { $0 + $1.seconds }
+        guard total > 0 else { return nil }
+        let before = s.log.prefix(k).reduce(0) { $0 + $1.seconds }
+        let l = s.log[k]
+        return min(1, (before + l.seconds * (w.boss ? 0.92 : min(0.85, w.progress * 0.85))) / total)
     }
 
     private func feedback(_ events: [SimEvent]) {
@@ -556,9 +691,14 @@ final class Game: NSObject, MTKViewDelegate {
             switch e {
             case let .shot(x, _, w):
                 let pan = x / 8
-                switch content.weapons[w].id {
-                case "minigun": audio.play("mini", vol: 0.16 - crowd * 0.05, jitter: 0.08, pan: pan, gap: 0.055, group: "shot")
+                let wd = content.weapons[w]
+                switch wd.sound ?? (wd.id == "minigun" ? "mini" : wd.id) {
+                case "mini": audio.play("mini", vol: 0.16 - crowd * 0.05, jitter: 0.08, pan: pan, gap: 0.055, group: "shot")
                 case "rocket": audio.play("rocket", vol: 0.3 - crowd * 0.12, jitter: 0.12, pan: pan, gap: 0.12, group: "shot")
+                case "shotgun": audio.play("shotgun", vol: 0.26 - crowd * 0.06, jitter: 0.06, pan: pan, gap: 0.12, group: "shot")
+                case "grenade": audio.play("grenade", vol: 0.32 - crowd * 0.08, jitter: 0.08, pan: pan, gap: 0.12, group: "shot")
+                case "tesla": audio.play("tesla", vol: 0.27 - crowd * 0.07, jitter: 0.08, pan: pan, gap: 0.1, group: "shot")
+                case "sniper": audio.play("sniper", vol: 0.42 - crowd * 0.1, jitter: 0.05, pan: pan, gap: 0.3)
                 default: audio.play("rifle", vol: 0.22 - crowd * 0.08, jitter: 0.08, pan: pan, gap: 0.075, group: "shot")
                 }
             case let .hitEnemy(x, _):
@@ -569,9 +709,12 @@ final class Game: NSObject, MTKViewDelegate {
                 if big { audio.play("bigboom", vol: 0.6, jitter: 0.1, pan: x / 8, gap: 0.15); haptics.slam() }
                 else { audio.play("boom", vol: 0.22, jitter: 0.15, pan: x / 8, gap: 0.14) }
             case let .hitBarrel(id, x, _):
-                let tires = sim.barrels.first { $0.id == id }?.style == .tires
+                let style = sim.barrels.first { $0.id == id }?.style
+                if style == .barricade { audio.play("thud", vol: 0.25, pitch: 0.7, jitter: 0.15, pan: x / 8, gap: 0.1, group: "barrel"); break }
+                let tires = style == .tires
                 audio.play(tires ? "thud" : "clang", vol: tires ? 0.25 : 0.3, jitter: 0.15, pan: x / 8, gap: 0.09, group: "barrel")
             case let .barrelBroken(b):
+                if b.style == .barricade { audio.play("crash", vol: 0.45, pitch: 0.8, pan: b.x / 8); haptics.hit(); break }
                 audio.play(b.style == .tires ? "tires" : "drum", vol: 0.5, pan: b.x / 8)
                 if b.style != .bomb && !b.reward.isBuild { audio.play("powerup", vol: 0.6, delay: 0.1); haptics.success() }
             case .barrelForfeited: break
@@ -596,32 +739,34 @@ final class Game: NSObject, MTKViewDelegate {
             case .weaponChanged, .boost:
                 break
             case .bossArrived:
-                audio.play("roar", vol: 0.8); haptics.slam()
+                audio.play(roar, vol: 0.8); haptics.slam()
                 if let b = sim.boss {
-                    let name = content.bosses[b.def].name
-                    model.bossName = name
-                    showBanner(name.uppercased(), "DODGE THE RED LANES", danger: true, time: 2.4)
+                    let def = content.bosses[b.def]
+                    model.bossName = def.name
+                    showBanner(def.name.uppercased(), "DODGE THE RED LANES", danger: true, time: 2.4)
+                    if sim.isRun, def.look != nil, let t = def.desc { showHint("boss", t, 5) }
+                    log("boss \(def.id)")
                 }
             case let .bossWindup(kind):
                 if kind == .slam || kind == .sweep {
                     audio.play("warn", vol: 0.3); haptics.warning()
                     let arm = sim.boss.flatMap { content.bosses[$0.def].armName }?.lowercased() ?? "arm"
                     showHint("arm", "Shoot the \(arm == "arm" ? "crane arm" : arm) to stop the slams", 3.5)
-                } else { audio.play("roar", vol: 0.35, pitch: 1.2) }
+                } else if kind == .summon || kind == .dropGates { audio.play(roar, vol: 0.35, pitch: 1.2) }
             case .bossSlam:
                 audio.play("slam", vol: 0.8, gap: 0.1); haptics.slam()
             case .bossPhase:
-                audio.play("roar", vol: 0.6, pitch: 1.1); haptics.slam()
+                audio.play(roar, vol: 0.6, pitch: 1.1); haptics.slam()
             case .armBroken:
-                audio.play("bigboom", vol: 0.7); audio.play("roar", vol: 0.6, pitch: 1.3, delay: 0.3); haptics.success()
+                audio.play("bigboom", vol: 0.7); audio.play(roar, vol: 0.6, pitch: 1.3, delay: 0.3); haptics.success()
             case .bossDied:
                 if sim.exiting {
                     model.bossName = nil
                     showBanner("STAGE CLEAR", "CLAIM YOUR SPOILS", danger: false, time: 2.2)
-                    audio.play("clear", vol: 0.7, delay: 0.8)
+                    audio.play(audio.stinger("clear"), vol: 0.7, delay: 0.8)
                     log("clear")
                 }
-                audio.play("bigboom", vol: 0.9); audio.play("roar", vol: 0.6, pitch: 0.8, delay: 0.2); haptics.slam()
+                audio.play("bigboom", vol: 0.9); audio.play(roar, vol: 0.6, pitch: 0.8, delay: 0.2); haptics.slam()
             case .closeDodge:
                 audio.play("dodge", vol: 0.6); haptics.hit()
             case let .gained(kind, idx, replaced):
@@ -643,8 +788,15 @@ final class Game: NSObject, MTKViewDelegate {
             case let .arc(x, _, _, _):
                 audio.play("zap", vol: 0.16, jitter: 0.2, pan: x / 8, gap: 0.15)
             case let .supportShot(def, x, _):
-                if content.supportDefs[def].heavy == true { audio.play("cannon", vol: 0.45, jitter: 0.08, pan: x / 8); haptics.tap(0.5) }
+                let sd = content.supportDefs[def]
+                switch sd.role {
+                case .gun: audio.play("mini", vol: 0.1, pitch: 0.85, jitter: 0.08, pan: x / 8, gap: 0.12, group: "hero")
+                case .ram: audio.play("rifle", vol: 0.14, pitch: 0.8, jitter: 0.08, pan: x / 8, gap: 0.15, group: "hero")
+                case .medic: audio.play("rifle", vol: 0.1, pitch: 1.2, jitter: 0.08, pan: x / 8, gap: 0.2, group: "hero")
+                default:
+                if sd.heavy == true { audio.play("cannon", vol: 0.45, jitter: 0.08, pan: x / 8); haptics.tap(0.5) }
                 else { audio.play("zap", vol: 0.22, pitch: 0.8, jitter: 0.1, pan: x / 8, gap: 0.1, group: "hero") }
+                }
             case .armorHit:
                 audio.play("clang", vol: 0.3, pitch: 0.7, gap: 0.15, group: "armor")
             case .perkTriggered:
@@ -658,17 +810,54 @@ final class Game: NSObject, MTKViewDelegate {
                 audio.play("crash", vol: 0.6, pitch: 0.8); haptics.success()
                 showHint("exposed", "The boss is exposed and takes extra damage", 3)
             case let .routeChosen(s):
-                audio.play("clear", vol: 0.7); haptics.success()
+                audio.play(audio.stinger("clear"), vol: 0.7); haptics.success()
                 showBanner(content.stages[s].name.uppercased(), "MOVING OUT", danger: false, time: 1.5)
                 log("route \(content.stages[s].id)")
             case .won:
                 if sim.continuesRun { break }
-                audio.music(0, 0, 0); audio.play("win", vol: 0.7, delay: 0.6); haptics.success()
-                showBanner("VICTORY", "\(sim.count) SOLDIERS SURVIVED", danger: false, time: 3)
+                audio.music(0, 0, 0); audio.play(audio.stinger("win"), vol: 0.7, delay: 0.6); haptics.success()
+                showBanner("VICTORY", "\(sim.headcount) SOLDIERS SURVIVED", danger: false, time: 3)
             case .lost:
-                audio.music(0, 0, 0); audio.play("lose", vol: 0.7); haptics.failure()
+                audio.music(0, 0, 0); audio.play(audio.stinger("lose"), vol: 0.7); haptics.failure()
                 showBanner("OVERRUN", "", danger: true, time: 2)
+            case let .prototype(w):
+                bannerID += 1
+                model.toast = Toast(item: BuildItem(weapon: w, content), sub: "PROTOTYPE ASSEMBLED", id: bannerID); toastT = 3.6
+                audio.play("unlock", vol: 0.8); audio.play("attach", vol: 0.6); haptics.success()
+                log("prototype \(content.weapons[w].id)")
+            case let .cue(k, x, _):
+                cueFeedback(k, x / 8)
             }
+        }
+    }
+
+    private func cueFeedback(_ k: Cue, _ pan: Float) {
+        switch k {
+        case .shield: audio.play("shield", vol: 0.18, jitter: 0.15, pan: pan, gap: 0.08)
+        case .shieldBreak: audio.play("shieldbreak", vol: 0.45, jitter: 0.08, pan: pan, gap: 0.15); haptics.tap()
+        case .spit: audio.play("spit", vol: 0.4, jitter: 0.1, pan: pan, gap: 0.25)
+        case .charge: audio.play("charge", vol: 0.45, jitter: 0.08, pan: pan, gap: 0.4); haptics.warning()
+        case .scream: audio.play("scream", vol: 0.4, jitter: 0.06, pan: pan, gap: 0.8)
+        case .sabotage: audio.play("sabotage", vol: 0.4, jitter: 0.06, pan: pan, gap: 0.5)
+        case .split: audio.play("split", vol: 0.4, jitter: 0.1, pan: pan, gap: 0.15)
+        case .heal: audio.play("heal", vol: 0.45, gap: 0.6)
+        case .flood: audio.play("flood", vol: 0.5, pan: pan); haptics.warning(); showHint("flood", "Flood incoming! Get to the dry half", 2.5)
+        case .acid: audio.play("split", vol: 0.25, pitch: 1.4, jitter: 0.1, pan: pan, gap: 0.25)
+        case .chargeHit: audio.play("crash", vol: 0.5, pan: pan, gap: 0.2); haptics.slam()
+        case .stomp: audio.play("mechstep", vol: 0.6, pitch: 0.8, pan: pan, gap: 0.3); haptics.hit()
+        case .ram: audio.play("crash", vol: 0.5, pitch: 1.1, pan: pan, gap: 0.2); haptics.hit()
+        case .amp: audio.play("tick", vol: 0.12, pitch: 1.6, pan: pan, gap: 0.4, group: "amp")
+        case .reinforce: audio.play("reinforce", vol: 0.5); showHint("reinforce", "Reinforcements dropped ahead. Break the barrel open", 3)
+        case .hijack: audio.play("hijack", vol: 0.5, pan: pan, gap: 0.5); haptics.warning(); showHint("hijack", "Gate hijacked! Shoot it back up, or let it pass to hurt the boss", 3.2)
+        case .spikes: audio.play("spikes", vol: 0.45, jitter: 0.06, pan: pan, gap: 0.3); haptics.hit()
+        case .airstrike: audio.play("whistle", vol: 0.35, pitch: 1.2, pan: pan, gap: 0.5)
+        case .twinDown: audio.play(roar, vol: 0.5, pitch: 0.8, pan: pan); haptics.slam(); showHint("twin", "One is down! Finish the other before it gets back up", 3)
+        case .twinUp: audio.play(roar, vol: 0.6, pitch: 1.15, pan: pan); haptics.slam()
+        case .backfire: audio.play("flip", vol: 0.7, pitch: 0.8); audio.play("bigboom", vol: 0.5, delay: 0.1); haptics.success()
+        case .elite: audio.play("dodge", vol: 0.35, pitch: 1.3, pan: pan, gap: 0.3)
+        case .revive:
+            audio.play("reinforce", vol: 0.8); haptics.success()
+            showBanner("SECOND WIND", "BACK IN THE FIGHT", danger: false, time: 1.8)
         }
     }
 }

@@ -7,6 +7,7 @@ struct RunPlan: Equatable {
     var twist = 0
     /// The calendar day as yyyymmdd for a daily run, otherwise 0.
     var day = 0
+    var commander = 0
 
     static func today(_ now: Date = Date()) -> Int {
         let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: now)
@@ -23,16 +24,16 @@ extension GameModel {
     var ladderOpen: Bool { runWon && maxThreat > 0 }
 
     func loadLadder() {
-        runsPlayed = d.integer(forKey: "runsPlayed")
-        threatOpen = min(maxThreat, max(d.integer(forKey: "threatOpen"), runWon ? 1 : 0))
-        threat = min(threatOpen, d.integer(forKey: "threat"))
-        threatCleared = d.object(forKey: "threatCleared") as? Int ?? -1
+        runsPlayed = d.integer(forKey: savePrefix + "runsPlayed")
+        threatOpen = min(maxThreat, max(d.integer(forKey: savePrefix + "threatOpen"), runWon ? 1 : 0))
+        threat = min(threatOpen, d.integer(forKey: savePrefix + "threat"))
+        threatCleared = d.object(forKey: savePrefix + "threatCleared") as? Int ?? -1
     }
 
     func saveLadder() {
         guard !debugUnlock else { return }
-        d.set(runsPlayed, forKey: "runsPlayed"); d.set(threatOpen, forKey: "threatOpen")
-        d.set(threat, forKey: "threat"); d.set(threatCleared, forKey: "threatCleared")
+        d.set(runsPlayed, forKey: savePrefix + "runsPlayed"); d.set(threatOpen, forKey: savePrefix + "threatOpen")
+        d.set(threat, forKey: savePrefix + "threat"); d.set(threatCleared, forKey: savePrefix + "threatCleared")
     }
 
     /// Records a finished run. Returns the threat level it opened, if any.
@@ -41,7 +42,7 @@ extension GameModel {
         defer { saveLadder() }
         guard won else { return nil }
         if p.day > 0 {
-            if score > dailyBest(p.day) && !debugUnlock { d.set(p.day, forKey: "dailyDay"); d.set(score, forKey: "dailyBest") }
+            if score > dailyBest(p.day) && !debugUnlock { d.set(p.day, forKey: savePrefix + "dailyDay"); d.set(score, forKey: savePrefix + "dailyBest") }
             return nil
         }
         threatCleared = max(threatCleared, p.threat)
@@ -52,7 +53,7 @@ extension GameModel {
         return next
     }
 
-    func dailyBest(_ day: Int) -> Int { d.integer(forKey: "dailyDay") == day ? d.integer(forKey: "dailyBest") : 0 }
+    func dailyBest(_ day: Int) -> Int { d.integer(forKey: savePrefix + "dailyDay") == day ? d.integer(forKey: savePrefix + "dailyBest") : 0 }
 }
 
 func levelHex(_ t: Int) -> Color { t == 0 ? .sky : (t <= 3 ? .amber : (t <= 6 ? Color(hex: 0xFF7A1A) : .danger)) }
@@ -80,7 +81,7 @@ struct RunSetupView: View {
                             Text(p.threat == 0 ? "THREAT 0" : "THREAT \(p.threat) · \(levels[p.threat - 1].name.uppercased())").font(heavy(14))
                         }.foregroundStyle(levelHex(p.threat)).lineLimit(1).minimumScaleFactor(0.7)
                         Text(detail(p.threat, levels)).font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.85)
+                            .foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75).fixedSize(horizontal: false, vertical: true)
                     }.frame(maxWidth: .infinity, minHeight: 40)
                     .accessibilityElement(children: .combine)
                     step(p.threat == m.threatOpen && p.threat < m.maxThreat ? "lock.fill" : "chevron.right", "Raise threat", 1, on: p.threat < m.threatOpen)

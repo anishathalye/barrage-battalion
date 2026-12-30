@@ -23,6 +23,12 @@ final class Audio {
     private var voices: [Voice] = []
     private let lock: UnsafeMutablePointer<os_unfair_lock>
     private var stems: [Sound] = []
+    /// Decoded music by track name. The empty name is the short loop in the bank.
+    private var tracks: [String: [Sound]] = [:]
+    private var loading: Set<String> = []
+    private(set) var track = ""
+    /// Every compressed stem is 32 bars at 128 BPM.
+    private static let stemLength = 1_920_000
     private var stemPos = 0
     private var stemGain: [Float] = [0, 0, 0]
     private var stemTarget: [Float] = [0, 0, 0]
@@ -56,7 +62,8 @@ final class Audio {
         }
         sampleRate = Float(rate)
         stems = (0..<3).compactMap { sounds["music\($0)"] }
-        for name in sounds.keys where name.hasSuffix("0") && !name.hasPrefix("music") {
+        tracks[""] = stems
+        for name in sounds.keys where name.hasSuffix("0") && !name.contains("music") {
             let base = String(name.dropLast())
             var takes: [Sound] = []
             while let s = sounds[base + String(takes.count)] { takes.append(s) }
@@ -147,6 +154,51 @@ final class Audio {
             voices.append(Voice(buf: s.buf, len: s.len, pos: 0, rate: rate, l: vol * min(1, 1 - p), r: vol * min(1, 1 + p), delay: Int(delay * sampleRate)))
         }
         os_unfair_lock_unlock(lock)
+    }
+
+    func has(_ name: String) -> Bool { sounds[name] != nil || variants[name] != nil }
+
+    /// The current track's version of a stinger such as "win", when it has one.
+    func stinger(_ name: String) -> String { has(track + "_" + name) ? track + "_" + name : name }
+
+    /// Switches to a region's music. Tracks decode in the background and the current one plays until then.
+    func select(track name: String) {
+        guard name != track else { return }
+        track = name
+        if let t = tracks[name] { swap(t); return }
+        guard !loading.contains(name) else { return }
+        loading.insert(name)
+        let rate = Double(sampleRate)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let t = (0..<3).compactMap { Audio.decode("\(name)_music\($0)", rate: rate) }
+            DispatchQueue.main.async {
+                self.loading.remove(name)
+                guard t.count == 3 else { t.forEach { $0.buf.deallocate() }; return }
+                self.tracks[name] = t
+                if self.track == name { self.swap(t) }
+            }
+        }
+    }
+
+    private func swap(_ t: [Sound]) {
+        os_unfair_lock_lock(lock)
+        stems = t
+        stemPos = 0
+        for i in stemGain.indices { stemGain[i] = 0 }
+        os_unfair_lock_unlock(lock)
+    }
+
+    /// Decodes one stem, trimmed or padded so all stems of a track loop together.
+    private static func decode(_ name: String, rate: Double) -> Sound? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "m4a"),
+              let file = try? AVAudioFile(forReading: url), file.processingFormat.sampleRate == rate,
+              let pcm = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+              (try? file.read(into: pcm)) != nil, let src = pcm.floatChannelData?[0] else { return nil }
+        let n = stemLength, have = min(n, Int(pcm.frameLength))
+        let p = UnsafeMutablePointer<Float>.allocate(capacity: n + 1)
+        p.initialize(repeating: 0, count: n + 1)
+        p.update(from: src, count: have)
+        return Sound(buf: p, len: n)
     }
 
     func music(_ a: Float, _ b: Float, _ c: Float) {

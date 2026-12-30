@@ -33,6 +33,7 @@ struct Corpse {
     var tint: V3
     var phase: Float
     var landed = false
+    var hide: Float = 0
 }
 
 struct FloatText {
@@ -143,12 +144,12 @@ final class Effects {
         decals.append(Decal(p: V3(p.x, 0.03, p.z), r: r, t: 0, life: crack ? 8 : 4, seed: rng.r(0.1, 9), crack: crack))
     }
 
-    func corpse(_ m: Mesh, _ p: V3, yaw: Float, scale: Float, force: Float, tint: V3, back: Float) {
+    func corpse(_ m: Mesh, _ p: V3, yaw: Float, scale: Float, force: Float, tint: V3, back: Float, hide: Float = 0) {
         if corpses.count > 70 { corpses.removeFirst() }
         let f = min(force, 8)
         let v = V3(rng.r(-1.5, 1.5) * (1 + f * 0.3), 2.5 + f * 1.1 + rng.r(0, 1.5), back * (2 + f * 1.2 + rng.r(0, 2)))
         corpses.append(Corpse(mesh: m, p: p, v: v, yaw: yaw, tilt: 0, tiltV: (5 + f * 1.5) * ((back * cos(yaw)) < 0 ? 1 : -1),
-                              roll: rng.r(-0.5, 0.5), scale: scale, tint: tint, phase: rng.r(0, 6)))
+                              roll: rng.r(-0.5, 0.5), scale: scale, tint: tint, phase: rng.r(0, 6), hide: hide))
     }
 
     func update(_ dt: Float) {
@@ -252,6 +253,7 @@ final class Effects {
             var inst = Instance(c.p + V3(0, 0.15 * sat(abs(c.tilt)) - sink * 0.3, 0), rot: q, scale: V3(s, s, s))
             inst.tint = V4(c.tint * (1 - 0.4 * sat(c.t * 2)), max(0, 0.5 - c.t * 6))
             inst.anim = V4(c.phase + (c.landed ? 0 : c.t * 14), 1, 5, 1)
+            inst.ext.y = c.hide
             c.mesh.batch.append(inst)
         }
         for t in texts {

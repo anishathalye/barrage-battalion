@@ -80,7 +80,7 @@ final class IconAtlas {
     private var cells: [String: V4] = [:]
 
     init(device: MTLDevice, queue: MTLCommandQueue, names: [String]) {
-        let cell = 128, cols = 8, size = cell * cols
+        let cell = 128, cols = Set(names).count > 64 ? 16 : 8, size = cell * cols
         func ctx() -> CGContext {
             CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size,
                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!

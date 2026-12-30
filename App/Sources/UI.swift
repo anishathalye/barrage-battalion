@@ -57,9 +57,11 @@ struct Overlay: View {
             case .results: if let r = m.result { ResultsView(m: m, r: r).transition(.move(edge: .bottom).combined(with: .opacity)) }
             }
             if m.showSettings { SettingsView(m: m).transition(.opacity) }
+            if m.showManual, let c = m.game?.content { ManualView(m: m, c: c).transition(.opacity) }
         }
         .animation(.easeOut(duration: 0.25), value: m.screen)
         .animation(.easeOut(duration: 0.2), value: m.showSettings)
+        .animation(.easeOut(duration: 0.2), value: m.showManual)
     }
 }
 
@@ -88,12 +90,13 @@ struct MenuView: View {
                            startPoint: .top, endPoint: .bottom).ignoresSafeArea()
             VStack(spacing: 0) {
                 HStack {
+                    IconButton(icon: "book.closed.fill", label: "Field manual") { m.game?.click(); m.showManual = true }
                     Spacer()
                     IconButton(icon: "gearshape.fill", label: "Settings") { m.game?.click(); m.showSettings = true }
                 }.padding(.horizontal, 20)
                 VStack(spacing: -14) {
-                    Text("BARRAGE").font(heavy(compact ? 48 : 62)).italic().foregroundStyle(.white)
-                    Text("BATTALION").font(heavy(compact ? 39 : 50)).italic()
+                    Text("BARRAGE").font(heavy(compact ? (m.ladderOpen ? 38 : 46) : 62)).italic().foregroundStyle(.white)
+                    Text("BATTALION").font(heavy(compact ? (m.ladderOpen ? 31 : 37) : 50)).italic()
                         .foregroundStyle(LinearGradient(colors: [.gold, .amber, Color(hex: 0xF07A10)], startPoint: .top, endPoint: .bottom))
                 }
                 .lineLimit(1).minimumScaleFactor(0.6)
@@ -103,9 +106,10 @@ struct MenuView: View {
                 .padding(.horizontal, 24)
                 .accessibilityElement(children: .combine)
                 Spacer()
-                VStack(spacing: 12) {
+                VStack(spacing: compact ? 9 : 12) {
                     if let run = m.run, let rs = m.runStart { runCard(run, rs) }
-                    if compact { RunSetupView(m: m).transition(.opacity) }
+                    if compact && !m.commanders.isEmpty { CommanderPicker(m: m).transition(.opacity) }
+                    if compact && m.ladderOpen { RunSetupView(m: m).transition(.opacity) }
                     HStack(spacing: 8) {
                         Rectangle().fill(.white.opacity(0.3)).frame(height: 1)
                         Text("HARBOR SPAN").font(heavy(13)).tracking(3).foregroundStyle(.white.opacity(0.8)).fixedSize()
@@ -115,20 +119,20 @@ struct MenuView: View {
                         ForEach(Array(m.operations.enumerated()), id: \.element) { k, i in stageCard(i, k) }
                     }
                     if !compact {
-                        Text(m.runSelected ? "THREE STAGES · ONE BUILD" : m.stages[m.selected].subtitle.uppercased()).font(heavy(12)).tracking(1.5).foregroundStyle(.white.opacity(0.6))
+                        Text(m.stages[m.selected].subtitle.uppercased()).font(heavy(12)).tracking(1.5).foregroundStyle(.white.opacity(0.6))
                     }
                     Button("DEPLOY") { m.game?.deploy() }
-                        .buttonStyle(ChunkyButton(size: 30))
+                        .buttonStyle(ChunkyButton(size: compact ? 26 : 30))
                         .scaleEffect(pulse ? 1.03 : 1)
                         .padding(.horizontal, 20)
                 }
-                .padding(.horizontal, 20).padding(.bottom, 24)
+                .padding(.horizontal, 20).padding(.bottom, compact ? 14 : 24)
             }
         }
         .onAppear { withAnimation(.easeInOut(duration: 0.9).repeatForever()) { pulse = true } }
     }
 
-    var compact: Bool { m.runSelected && m.ladderOpen }
+    var compact: Bool { m.runSelected }
 
     func runCard(_ run: RunDef, _ i: Int) -> some View {
         let sel = m.runSelected
@@ -140,12 +144,12 @@ struct MenuView: View {
                 }.frame(width: 40)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(run.name.uppercased()).font(heavy(18)).italic().foregroundStyle(.white)
-                    Text(m.threatCleared > 0 ? "Highest threat cleared: \(m.threatCleared) of \(m.maxThreat)" : "Build a squad over three stages").font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.7))
+                    Text(m.threatCleared > 0 ? "Highest threat cleared: \(m.threatCleared) of \(m.maxThreat)" : "\(run.length) stages, \(run.acts?.count ?? 1) acts, one build").font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.7))
                 }
                 Spacer(minLength: 0)
                 Text(m.best[i] > 1 ? "\(m.best[i])" : "NEW").font(heavy(12)).foregroundStyle(m.best[i] > 1 ? .white.opacity(0.7) : Color.lime)
             }
-            .padding(.vertical, 12).padding(.horizontal, 14).frame(maxWidth: .infinity)
+            .padding(.vertical, compact ? 8 : 12).padding(.horizontal, 14).frame(maxWidth: .infinity)
             .background(Slant().fill(sel ? Color.amber.opacity(0.35) : Color.ink.opacity(0.6)).background(Slant().fill(Color.ink.opacity(0.5))))
             .overlay(Slant().stroke(sel ? Color.gold : .white.opacity(0.15), lineWidth: sel ? 2.5 : 1))
         }
@@ -156,18 +160,18 @@ struct MenuView: View {
     func stageCard(_ i: Int, _ k: Int) -> some View {
         let locked = k > m.unlocked, sel = i == m.selected && !m.runSelected
         return Button { if !locked { m.game?.select(i) } } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: compact ? 2 : 6) {
                 ZStack {
                     if locked { Image(systemName: "lock.fill").font(.system(size: 22, weight: .bold)).foregroundStyle(.white.opacity(0.4)) }
                     else if !m.grades[i].isEmpty { Text(m.grades[i]).font(heavy(30)).italic().foregroundStyle(gradeColor(m.grades[i])) }
                     else { Text("\(k + 1)").font(heavy(30)).italic().foregroundStyle(.white) }
-                }.frame(height: 36)
+                }.frame(height: compact ? 26 : 36).scaleEffect(compact ? 0.75 : 1)
                 Text(m.stages[i].name.uppercased()).font(heavy(12)).foregroundStyle(.white.opacity(locked ? 0.4 : 1))
                     .lineLimit(1).minimumScaleFactor(0.7)
                 Text(m.best[i] > 1 ? "\(m.best[i])" : (locked ? "LOCKED" : "NEW")).font(.system(size: 11, weight: .bold, design: .rounded))
                     .foregroundStyle(.white.opacity(0.5))
             }
-            .padding(.vertical, 9).padding(.horizontal, 6).frame(maxWidth: .infinity)
+            .padding(.vertical, compact ? 5 : 9).padding(.horizontal, 6).frame(maxWidth: .infinity)
             .background(Slant().fill(sel ? Color.cobalt.opacity(0.55) : Color.ink.opacity(0.6)))
             .overlay(Slant().stroke(sel ? Color.sky : .white.opacity(0.15), lineWidth: sel ? 2.5 : 1))
         }
@@ -211,7 +215,8 @@ struct HUDView: View {
                 if !m.build.isEmpty || m.armor > 0 {
                     BuildStrip(items: m.build, armor: m.armor).padding(.horizontal, 16)
                 }
-                HStack {
+                HStack(alignment: .top) {
+                    if let w = m.weaponHUD { WeaponBadge(w: w).padding(.leading, 16) }
                     Spacer()
                     if m.streak > 0 {
                         VStack(alignment: .trailing, spacing: -4) {
@@ -228,7 +233,7 @@ struct HUDView: View {
                 } else if let h = m.hint {
                     Text(h).font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(.white).multilineTextAlignment(.center)
                         .padding(.horizontal, 16).padding(.vertical, 10)
-                        .background(Capsule().fill(Color.ink.opacity(0.65)))
+                        .background(RoundedRectangle(cornerRadius: 19).fill(Color.ink.opacity(0.65)))
                         .padding(.horizontal, 24).padding(.bottom, 6)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                         .id(h)
@@ -313,13 +318,18 @@ struct PauseView: View {
             if let p = m.activePlan, p.threat > 0 {
                 Text((p.day > 0 ? "DAILY RUN · " : "") + "THREAT \(p.threat)").font(heavy(14)).tracking(2).foregroundStyle(levelHex(p.threat))
             }
-            if !m.build.isEmpty || !m.activeMods.isEmpty {
+            if !m.build.isEmpty || !m.activeMods.isEmpty || m.weaponHUD != nil {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
+                        if let w = m.weaponHUD {
+                            BuildList(items: (w.leader.map { [$0] } ?? []) + [w.item])
+                            if let h = m.protoHint { Label(h, systemImage: "diamond.fill").font(small(12)).foregroundStyle(Color(hex: 0x3DFFC0)) }
+                        }
                         if !m.build.isEmpty { BuildList(items: m.build) }
+                        if let i = m.intel { IntelView(i: i) }
                         if !m.activeMods.isEmpty { RunModList(mods: m.activeMods, hasTwist: (m.activePlan?.twist ?? 0) > 0) }
                     }
-                }.frame(maxHeight: min(250, CGFloat(m.build.count) * 46 + CGFloat(m.activeMods.count) * 38))
+                }.frame(maxHeight: min(300, CGFloat(m.build.count) * 46 + CGFloat(m.activeMods.count) * 38 + (m.weaponHUD == nil ? 0 : 260)))
             }
             Toggles(m: m)
             Button("RESUME") { m.game?.resume() }.buttonStyle(ChunkyButton())
@@ -335,16 +345,47 @@ struct ResultsView: View {
     @ObservedObject var m: GameModel
     let r: RunResult
     @State private var shown = false
+    @State private var report = false
     var body: some View {
         Panel {
             VStack(spacing: 0) {
                 Outlined(s: r.won ? "VICTORY" : "DEFEAT", size: 40, color: r.won ? .gold : .danger)
                 Text(heading.uppercased()).font(heavy(13)).tracking(2).foregroundStyle(.white.opacity(0.6)).lineLimit(1).minimumScaleFactor(0.7)
-                if r.isRun {
-                    Text(r.path.joined(separator: "  ›  ")).font(.system(size: 12, weight: .semibold, design: .rounded))
+                if r.isRun && !r.won {
+                    Text("Fell at \(m.stages[r.stage].name) · stage \((m.stages[r.stage].route?.depth ?? 0) + 1) of \(m.run?.length ?? 6)").font(.system(size: 12, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white.opacity(0.5)).multilineTextAlignment(.center).padding(.top, 4)
                 }
             }
+            if r.isRun {
+                HStack(spacing: 6) {
+                    ForEach([false, true], id: \.self) { t in
+                        Button { m.game?.click(); report = t } label: {
+                            Text(t ? "REPORT" : "SUMMARY").font(heavy(11)).foregroundStyle(report == t ? Color.ink : .white)
+                                .frame(maxWidth: .infinity).frame(height: 26)
+                                .background(Slant(k: 5).fill(report == t ? Color.amber : .white.opacity(0.1)))
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+            if report, let c = m.game?.content { RunReport(c: c, s: r.stats) } else { summary }
+            if r.won && r.hasNext {
+                Button("NEXT STAGE") { m.game?.start(r.stage + 1) }.buttonStyle(ChunkyButton())
+            } else if let t = r.opened {
+                Button("PLAY THREAT \(t)") { m.game?.replay(nil) }.buttonStyle(ChunkyButton())
+            } else if r.plan != nil {
+                Button(r.won ? "PLAY AGAIN" : "RETRY") { m.game?.replay(r.plan) }.buttonStyle(ChunkyButton())
+            } else {
+                Button(r.won ? "PLAY AGAIN" : "RETRY") { m.game?.start(r.retry) }.buttonStyle(ChunkyButton())
+            }
+            HStack(spacing: 12) {
+                if r.won && r.hasNext { Button("REPLAY") { m.game?.start(r.stage) }.buttonStyle(ChunkyButton(color: .cobalt, text: .white, size: 17)) }
+                if r.opened != nil { Button("REPLAY") { m.game?.replay(r.plan) }.buttonStyle(ChunkyButton(color: .cobalt, text: .white, size: 17)) }
+                Button("MENU") { m.game?.quit() }.buttonStyle(ChunkyButton(color: Color(hex: 0x46536B), text: .white, size: 17))
+            }
+        }
+        .onAppear { withAnimation(.spring(duration: 0.45, bounce: 0.5).delay(0.25)) { shown = true } }
+    }
+    @ViewBuilder var summary: some View {
             if r.won {
                 HStack(spacing: 20) {
                     Text(r.grade).font(heavy(64)).italic().foregroundStyle(gradeColor(r.grade))
@@ -370,48 +411,46 @@ struct ResultsView: View {
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            SquadChart(values: r.stats.timeline, color: r.won ? .sky : .danger).frame(height: r.opened == nil ? 64 : 48)
+            if !r.earned.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(r.earned.prefix(r.opened == nil ? 3 : 2)) { IntelRow(l: $0, detail: false) }
+                    let more = r.earned.count - (r.opened == nil ? 3 : 2)
+                    if more > 0 { Text("+\(more) MORE IN THE FIELD MANUAL").font(heavy(10)).foregroundStyle(.white.opacity(0.6)) }
+                }
+            }
+            SquadChart(values: r.stats.timeline, color: r.won ? .sky : .danger, mark: r.mark).frame(height: r.opened == nil && r.earned.isEmpty ? 64 : 44)
             HStack {
                 stat("\(r.survivors)", "SAVED"); stat("\(r.stats.peak)", "PEAK")
                 stat("\(r.stats.kills)", "KILLS")
                 if r.isRun { stat("\(r.stats.reactions)", "COMBOS") } else { stat("\(r.stats.barrels)", "BARRELS") }
             }
             if !r.items.isEmpty {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(28), spacing: 4), count: min(9, r.items.count)), spacing: 4) {
-                    ForEach(r.items) { BuildChip(item: $0) }
+                let sz: CGFloat = r.items.count > 9 ? 22 : 28
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(sz), spacing: 3), count: min(sz < 28 ? 11 : 9, r.items.count)), spacing: 3) {
+                    ForEach(r.items.prefix(22)) { BuildChip(item: $0, size: sz) }
                 }
             }
-            if r.won && r.hasNext {
-                Button("NEXT STAGE") { m.game?.start(r.stage + 1) }.buttonStyle(ChunkyButton())
-            } else if let t = r.opened {
-                Button("PLAY THREAT \(t)") { m.game?.replay(nil) }.buttonStyle(ChunkyButton())
-            } else if r.plan != nil {
-                Button(r.won ? "PLAY AGAIN" : "RETRY") { m.game?.replay(r.plan) }.buttonStyle(ChunkyButton())
-            } else {
-                Button(r.won ? "PLAY AGAIN" : "RETRY") { m.game?.start(r.retry) }.buttonStyle(ChunkyButton())
-            }
-            HStack(spacing: 12) {
-                if r.won && r.hasNext { Button("REPLAY") { m.game?.start(r.stage) }.buttonStyle(ChunkyButton(color: .cobalt, text: .white, size: 17)) }
-                if r.opened != nil { Button("REPLAY") { m.game?.replay(r.plan) }.buttonStyle(ChunkyButton(color: .cobalt, text: .white, size: 17)) }
-                Button("MENU") { m.game?.quit() }.buttonStyle(ChunkyButton(color: Color(hex: 0x46536B), text: .white, size: 17))
-            }
-        }
-        .onAppear { withAnimation(.spring(duration: 0.45, bounce: 0.5).delay(0.25)) { shown = true } }
     }
     var heading: String {
         guard let p = r.plan else { return r.title }
-        if p.day > 0 { return "Daily run · Threat \(p.threat)" }
-        return p.threat > 0 ? "\(r.title) · Threat \(p.threat)" : r.title
+        let who = r.commander.map { " · " + $0 } ?? ""
+        if p.day > 0 { return "Daily run · Threat \(p.threat)" + who }
+        return (p.threat > 0 ? "\(r.title) · Threat \(p.threat)" : r.title) + who
     }
     var advice: String {
         let s = r.stats
+        if r.isRun {
+            // On a long run the last stage explains the defeat better than the totals.
+            if let w = s.worst, w.stage == r.stage, let a = w.cause.advice { return a }
+            if let top = s.losses.max(by: { $0.value < $1.value })?.key, let a = top.advice { return a }
+        }
         let worst = max(s.lostToHorde, s.lostToBarrels, s.lostToGates, s.lostToBoss, s.lostToStrikes, s.sacrificed)
         if worst == s.lostToStrikes && worst > 0 { return "Mortar fire cost you the most. Leave the red lanes before the shells land." }
         if worst == s.sacrificed && worst > 0 { return "Sacrifice gates took too many soldiers. Trade only when your squad can spare them." }
         if worst == s.lostToBoss && worst > 0 { return "The boss crushed most of your squad. Leave the red lanes early and aim for its glowing weak point." }
         if worst == s.lostToBarrels && worst > 0 { return "Unbroken barrels cost you the most. Commit to one target, or steer around it." }
         if worst == s.lostToGates && worst > 0 { return "Red gates drained your squad. Shoot them up to blue first, or take the safe gate." }
-        if r.isRun { return "The horde overran you at \(m.stages[r.stage].name). Look for perks and attachments that combo." }
+        if r.isRun { return "The horde overran you. Check the intel at each fork and pick weapons that answer it." }
         return "The horde overran you \(Int(r.progress * 100))% of the way in. Grab more troops and upgrades early."
     }
     func stat(_ v: String, _ l: String) -> some View {
@@ -424,6 +463,7 @@ struct ResultsView: View {
 
 struct SquadChart: View {
     let values: [Int]; let color: Color
+    var mark: Float? = nil
     var body: some View {
         GeometryReader { g in
             let mx = CGFloat(max(1, values.max() ?? 1))
@@ -436,6 +476,11 @@ struct SquadChart: View {
                     p.addLine(to: CGPoint(x: pts.last?.x ?? 0, y: g.size.height)); p.closeSubpath()
                 }.fill(LinearGradient(colors: [color.opacity(0.5), color.opacity(0.05)], startPoint: .top, endPoint: .bottom))
                 Path { p in p.addLines(pts) }.stroke(color, style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
+                if let k = mark {
+                    Rectangle().fill(Color.amber).frame(width: 2, height: g.size.height).offset(x: g.size.width * CGFloat(k) - 1)
+                    Image(systemName: "exclamationmark.circle.fill").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.amber)
+                        .background(Circle().fill(Color.ink)).offset(x: g.size.width * CGFloat(k) - 6, y: -4)
+                }
                 Text("SQUAD SIZE").font(heavy(9)).foregroundStyle(.white.opacity(0.5))
             }
         }

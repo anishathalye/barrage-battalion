@@ -8,10 +8,12 @@ struct BuildItem: Equatable, Identifiable {
     var desc: String
     var icon: String
     var hex: UInt32
+    var label: String?
 
     var color: Color { Color(hex: hex) }
     var tint: V3 { rgb(hex) }
     var kindName: String {
+        if let l = label { return l }
         switch kind {
         case .attachment: return "ATTACHMENT"
         case .perk: return "PERK"
@@ -38,11 +40,25 @@ struct BuildItem: Equatable, Identifiable {
             (id, name, desc, icon, hex) = (d.id, d.name, d.desc, d.icon, BuildItem.hex(d.kind))
         case .perk:
             let d = c.perkDefs[i]
-            (id, name, desc, icon, hex) = (d.id, d.name, d.desc, d.icon, 0xFFC83A)
+            (id, name, desc, icon, hex) = (d.id, d.name, d.desc, d.icon, d.isContraband ? 0xFF5C8A : 0xFFC83A)
+            if d.isContraband { label = "CONTRABAND" }
         case .support:
             let d = c.supportDefs[i]
             (id, name, desc, icon, hex) = (d.id, d.name, d.desc, d.icon, d.slot == .front ? 0x8FB8FF : 0x3DF5E0)
         }
+    }
+
+    init(weapon i: Int, _ c: Content) {
+        let w = c.weapons[i]
+        (id, kind, name, desc, icon) = ("w." + w.id, .attachment, w.name, w.desc ?? "New weapons for the whole squad.", w.icon ?? "scope")
+        hex = w.proto == nil ? 0xFFC83A : 0x3DFFC0
+        label = w.proto == nil ? "WEAPON" : "PROTOTYPE"
+    }
+
+    init(leader k: CommanderDef) {
+        (id, kind, name, desc, icon) = ("c." + k.id, .perk, k.name, k.rules.joined(separator: " · "), k.icon)
+        hex = hexOf(k.color)
+        label = "COMMANDER"
     }
 
     init?(_ c: Content, _ r: RewardDef?) {
@@ -71,6 +87,7 @@ struct ChoiceCard: Equatable, Identifiable {
     var note: String?
     var cost: String?
     var threat = 0
+    var intel: Intel?
 }
 
 struct ChoiceRow: Equatable {
@@ -90,6 +107,8 @@ extension ChoiceRow {
         let first = row.compactMap { BuildItem(c, $0.reward) }.first
         if row.contains(where: { $0.route >= 0 }) { title = "CHOOSE YOUR ROUTE" }
         else if row.contains(where: { $0.sacrifice > 0 }) { title = "MAKE A TRADE?" }
+        else if first?.label == "CONTRABAND" { title = "CONTRABAND: POWER AT A PRICE" }
+        else if row.allSatisfy({ $0.reward?.weapon != nil }) { title = "CHOOSE A WEAPON" }
         else if sim.exiting { title = "SPOILS OF WAR" }
         else if Set(row.map { BuildItem(c, $0.reward)?.kindName ?? "" }).count > 1 { title = "CHOOSE A REWARD" }
         else { title = "CHOOSE " + (first?.kind == .attachment ? "AN ATTACHMENT" : "A " + (first?.kindName ?? "REWARD")) }
@@ -97,9 +116,12 @@ extension ChoiceRow {
             if g.route >= 0 {
                 let s = c.stages[g.route]
                 let r = s.route
-                return ChoiceCard(id: g.id, tag: (r?.threat ?? 1) >= 3 ? "ELITE ROUTE" : "ROUTE", name: s.name, desc: r?.threatText ?? s.subtitle,
+                let intel = Intel(c, c.intel(stage: g.route, seed: sim.runSeed))
+                var tag = (r?.threat ?? 1) >= 3 ? "ELITE ROUTE" : "ROUTE"
+                if let reg = c.region(s.region), s.region != sim.stage.region { tag = (r?.threat ?? 1) >= 3 ? "ELITE · " + reg.name.uppercased() : reg.name.uppercased() }
+                return ChoiceCard(id: g.id, tag: tag, name: s.name, desc: r?.threatText ?? s.subtitle,
                                   icon: (r?.threat ?? 1) >= 3 ? "exclamationmark.triangle.fill" : "arrow.triangle.turn.up.right.diamond.fill",
-                                  hex: threatHex(r?.threat ?? 1), note: r?.rewardText, threat: r?.threat ?? 1)
+                                  hex: threatHex(r?.threat ?? 1), note: r?.rewardText, threat: r?.threat ?? 1, intel: intel)
             }
             var cost: String?
             if g.sacrifice > 0 {
@@ -108,7 +130,7 @@ extension ChoiceRow {
                 cost = "COSTS \(sim.count - gg.apply(sim.count)) SOLDIERS"
             }
             if let item = BuildItem(c, g.reward) {
-                var note = g.reward.flatMap { sim.synergy($0) }.map { "COMBO: \($0)" }
+                var note = g.reward.flatMap { sim.synergy($0) }.map { $0 == "PROTOTYPE" ? "PROTOTYPE PART" : "COMBO: \($0)" }
                 if note == nil, item.kind == .attachment, sim.attachments.count >= (sim.rules.maxAttachments ?? 3), let o = sim.attachments.first {
                     note = "REPLACES " + c.attachmentDefs[o].name.uppercased()
                 }
@@ -117,12 +139,20 @@ extension ChoiceRow {
             }
             if let r = g.reward {
                 var name = "Supplies", desc = "A boost for the rest of the run.", icon = "shippingbox.fill"
+                if let w = r.weapon.flatMap({ c.weaponIndex($0) }) {
+                    let it = BuildItem(weapon: w, c)
+                    let same = c.baseWeapon(w) == c.baseWeapon(sim.weapon)
+                    return ChoiceCard(id: g.id, tag: cost == nil ? it.kindName : "SACRIFICE", name: same ? sim.weaponDef.name : it.name,
+                                      desc: same ? "Upgrade: +\(Int((c.weapons[w].levelBonus * 100).rounded()))% damage." : it.desc, icon: it.icon,
+                                      hex: cost == nil ? it.hex : 0xE0409A, note: sim.synergy(r).map { $0 == "PROTOTYPE" ? "PROTOTYPE PART" : "COMBO: \($0)" }, cost: cost)
+                }
                 if let d = r.damage, let f = r.fireRate {
                     name = "Overdrive"; icon = "scope"
                     desc = "+\(Int((d * 100).rounded()))% damage and +\(Int((f * 100).rounded()))% fire rate for the rest of the run."
                 }
                 else if let d = r.damage { name = "+\(Int((d * 100).rounded()))% Damage"; desc = "Every shot hits harder for the rest of the run."; icon = "scope" }
                 else if let d = r.fireRate { name = "+\(Int((d * 100).rounded()))% Fire Rate"; desc = "Every soldier fires faster for the rest of the run."; icon = "gauge.with.dots.needle.100percent" }
+                else if let sh = r.share { name = "+\(Int((sh * 100).rounded()))% Soldiers"; desc = "\(Int(Float(sim.headcount) * sh)) reinforcements join your squad."; icon = "person.2.fill" }
                 else if let t = r.troops { name = "+\(t) Soldiers"; desc = "Reinforcements join your squad."; icon = "person.2.fill" }
                 else if let w = r.weapon.flatMap({ c.weaponIndex($0) }) { name = c.weapons[w].name; desc = "New weapons for the whole squad."; icon = "scope" }
                 return ChoiceCard(id: g.id, tag: cost == nil ? "SUPPLY" : "SACRIFICE", name: name, desc: desc, icon: icon,
@@ -156,7 +186,7 @@ struct ChoiceView: View {
         let narrow = row.cards.count > 2
         return VStack(spacing: 5) {
             Text(c.tag).font(heavy(9)).tracking(1).foregroundStyle(col).lineLimit(1).minimumScaleFactor(0.7)
-            Image(systemName: c.icon).font(.system(size: narrow ? 22 : 26, weight: .bold)).foregroundStyle(col).frame(height: 30)
+            if c.intel == nil { Image(systemName: c.icon).font(.system(size: narrow ? 22 : 26, weight: .bold)).foregroundStyle(col).frame(height: 30) }
             Text(c.name.uppercased()).font(heavy(narrow ? 13 : 16)).foregroundStyle(.white)
                 .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75)
             if c.threat > 0 {
@@ -169,6 +199,7 @@ struct ChoiceView: View {
             if let cost = c.cost { Text(cost).font(heavy(11)).foregroundStyle(Color(hex: 0xFF6B6B)).lineLimit(1).minimumScaleFactor(0.7) }
             Text(c.desc).font(.system(size: narrow ? 11 : 12.5, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.85))
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            if let i = c.intel { IntelBrief(i: i).padding(.vertical, 2) }
             Spacer(minLength: 0)
             if let n = c.note {
                 Text(n).font(heavy(c.threat > 0 ? 11 : 10)).foregroundStyle(c.threat > 0 ? Color.gold : Color.ink)
@@ -206,8 +237,10 @@ struct BuildStrip: View {
     var armor: Int
     var body: some View {
         let size: CGFloat = items.count > 9 ? 24 : 28
-        return HStack(spacing: items.count > 9 ? 2 : 4) {
-            ForEach(items) { BuildChip(item: $0, size: size).transition(.scale(scale: 2).combined(with: .opacity)) }
+        let per = 11
+        return VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: items.count > 9 ? 2 : 4) {
+            ForEach(items.prefix(per)) { BuildChip(item: $0, size: size).transition(.scale(scale: 2).combined(with: .opacity)) }
             if armor > 0 {
                 HStack(spacing: 3) {
                     Image(systemName: "shield.fill").font(.system(size: 12, weight: .bold))
@@ -217,6 +250,10 @@ struct BuildStrip: View {
                 .background(Slant(k: 6).fill(Color.ink.opacity(0.7)))
             }
             Spacer(minLength: 0)
+        }
+        if items.count > per {
+            HStack(spacing: 2) { ForEach(items.dropFirst(per).prefix(13)) { BuildChip(item: $0, size: size) } }
+        }
         }
         .animation(.spring(duration: 0.4, bounce: 0.5), value: items)
     }
@@ -279,6 +316,36 @@ struct StageCarry: Equatable {
     var squad: Int
     var weapon: String
     var items: [BuildItem]
+    var act: String?
+    var intel: Intel?
+    var leader: BuildItem?
+}
+
+struct WeaponBadge: View {
+    let w: WeaponHUD
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: w.item.icon).font(.system(size: 13, weight: .bold)).foregroundStyle(w.item.color)
+            VStack(alignment: .leading, spacing: 2) {
+                if let k = w.leader { Text(k.name.uppercased()).font(heavy(9)).tracking(1).foregroundStyle(k.color) }
+                Text(w.item.name.uppercased()).font(heavy(10.5)).foregroundStyle(.white)
+                if !w.parts.isEmpty {
+                    HStack(spacing: 3) {
+                        ForEach(0..<w.parts.count, id: \.self) { i in
+                            Image(systemName: "diamond.fill").font(.system(size: 7)).foregroundStyle(w.parts[i] ? Color(hex: 0x3DFFC0) : .white.opacity(0.25))
+                        }
+                        Text("PROTO").font(heavy(8)).foregroundStyle(Color(hex: 0x3DFFC0).opacity(0.8))
+                    }
+                }
+                if w.stance > 0 {
+                    Capsule().fill(.white.opacity(0.2)).frame(width: 60, height: 4)
+                        .overlay(alignment: .leading) { Capsule().fill(Color.lime).frame(width: 60 * CGFloat(min(1, w.stance)), height: 4) }
+                }
+            }
+        }
+        .padding(.horizontal, 9).padding(.vertical, 5)
+        .background(Slant(k: 6).fill(Color.ink.opacity(0.65)))
+    }
 }
 
 struct CarryView: View {
@@ -288,17 +355,34 @@ struct CarryView: View {
             Color.ink.opacity(0.82).ignoresSafeArea()
             VStack(spacing: 16) {
                 VStack(spacing: 2) {
-                    Text(c.stage).font(heavy(14)).tracking(3).foregroundStyle(Color.gold)
+                    if let a = c.act { Text(a).font(heavy(20)).italic().tracking(2).foregroundStyle(Color.amber).padding(.bottom, 8) }
+                    HStack(spacing: 10) {
+                        Text(c.stage).font(heavy(14)).tracking(3).foregroundStyle(Color.gold)
+                        if let k = c.leader { Label(k.name.uppercased(), systemImage: k.icon).font(heavy(14)).foregroundStyle(k.color) }
+                    }
                     Outlined(s: c.title, size: 40).lineLimit(1).minimumScaleFactor(0.5)
                 }
                 HStack(spacing: 18) {
                     Label("\(c.squad)", systemImage: "person.3.fill")
                     Label(c.weapon.uppercased(), systemImage: "scope")
                 }.font(heavy(15)).foregroundStyle(Color.sky)
+                if let i = c.intel {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("INTEL").font(heavy(11)).tracking(2).foregroundStyle(.white.opacity(0.6))
+                        IntelView(i: i)
+                    }
+                    .padding(16).frame(maxWidth: 320)
+                    .background(Slant(k: 14).fill(Color.white.opacity(0.06)))
+                    .overlay(Slant(k: 14).stroke(.white.opacity(0.15)))
+                }
                 if !c.items.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("CARRYING OVER").font(heavy(11)).tracking(2).foregroundStyle(.white.opacity(0.6))
-                        BuildList(items: c.items, detail: c.items.count <= 5)
+                        if c.items.count > 6 || (c.intel != nil && c.items.count > 4) {
+                            LazyVGrid(columns: Array(repeating: GridItem(.fixed(28), spacing: 4), count: 9), alignment: .leading, spacing: 4) {
+                                ForEach(c.items) { BuildChip(item: $0) }
+                            }
+                        } else { BuildList(items: c.items, detail: c.intel == nil) }
                     }
                     .padding(16).frame(maxWidth: 320)
                     .background(Slant(k: 14).fill(Color.white.opacity(0.06)))

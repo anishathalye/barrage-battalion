@@ -83,6 +83,15 @@ public final class Simulation {
     var pendingStrikes: [StageEvent] = []
     var slotCache: [Int: [(Float, Float)]] = [:]
 
+    public internal(set) var obstacles: [Obstacle] = []
+    public internal(set) var amps: [AmpGate] = []
+    public internal(set) var zones: [BurnZone] = []
+    public let leader: CommanderDef?
+    public let draw: RunDraw?
+    public let intel: StageIntel?
+    var tac = Tactics()
+    var reactionBursts = false
+
     public var time: Float { Float(tick) * dt }
     public var weaponDef: WeaponDef { content.weapons[weapon] }
     public var speed: Float { stage.speed ?? rules.advanceSpeed }
@@ -99,7 +108,11 @@ public final class Simulation {
         layoutIndex = Simulation.layout(of: st, index: stage, seed: rs)
         if layoutIndex > 0, let v = st.variants { st.events = v[layoutIndex - 1] }
         st.variants = nil
+        if let ev = content.direct(stage: stage, seed: rs) { st.events = ev }
         self.stage = st
+        leader = st.route == nil ? nil : content.commanderDef
+        draw = st.plan == nil ? nil : content.draw(seed: rs)
+        intel = st.plan == nil ? nil : content.intel(stage: stage, seed: rs)
         let rm = st.route == nil ? nil : content.run?.active
         runDamage = rm?.damage ?? 1; runBlast = rm?.blast ?? 1; runReaction = rm?.reaction ?? 1; runSupport = rm?.support ?? 1
         dt = 1 / Float(content.rules.tickRate)
@@ -118,6 +131,7 @@ public final class Simulation {
             rebuildMods()
             for s in l.supports { addSupport(s, instant: true) }
         }
+        setupTactics(loadout)
         stats.peak = count
         syncSoldiers(instant: true)
         spawnAhead()
@@ -148,6 +162,7 @@ public final class Simulation {
         tick += 1
         moveSquad()
         spawnAhead()
+        updateTactics()
         updateObjects()
         updateEnemies()
         if !exiting { fire() }
@@ -161,12 +176,12 @@ public final class Simulation {
         if tick % rules.tickRate == 0 { stats.timeline.append(count) }
         if streak > 0 && tick - lastKillTick > ticks(2.5) { streak = 0 }
 
-        if count <= 0 {
+        if count <= 0 && !surviveWipe() {
             count = 0
             soldiers.removeAll()
             outcome = .lost
             emit(.lost)
-        } else if nextEvent >= stage.events.count {
+        } else if nextEvent >= stage.events.count && tac.lateSpawns.isEmpty {
             let done: Bool
             if exiting { done = chosenRoute != nil || (exitZ == 0 && !gates.contains { !$0.used }) }
             else if let b = boss { done = b.mode == .dead } else { done = squadZ > stage.length + 6 || (squadZ > stage.length - 20 && enemies.isEmpty && gates.allSatisfy { $0.used } && barrels.isEmpty) }
@@ -221,8 +236,9 @@ public final class Simulation {
         }
         pace += (want - pace) * min(1, dt * (want < pace ? 4 : 2.5))
         if !inBossFight { squadZ += speed * pace * dt }
-        let goal = clamp(targetX, steerMin, steerMax)
-        let maxStep = rules.steerSpeed * dt
+        var goal = clamp(targetX, steerMin, steerMax)
+        if !obstacles.isEmpty, let (lo, hi) = laneBounds { goal = clamp(goal, lo, hi) }
+        let maxStep = rules.steerSpeed * (leader?.steer ?? 1) * dt
         let dx = clamp((goal - squadX) * min(1, dt * 18), -maxStep, maxStep)
         squadX += dx
         squadVX += (dx / dt - squadVX) * min(1, dt * 12)
@@ -272,7 +288,7 @@ public final class Simulation {
     }
 
     func separate() {
-        let minD = rules.bodySpacing * 0.85
+        let minD = (leader?.spacing ?? rules.bodySpacing) * 0.85
         let n = soldiers.count
         for i in 0..<n {
             for j in (i + 1)..<max(i + 1, n) {
@@ -301,7 +317,7 @@ public final class Simulation {
     }
 
     func syncSoldiers(instant: Bool = false) {
-        let want = max(0, min(count, rules.maxBodies))
+        let want = max(0, min(count, bodyCap))
         if soldiers.count > want { soldiers.removeLast(soldiers.count - want) }
         let start = soldiers.count
         while soldiers.count < want {
@@ -320,8 +336,8 @@ public final class Simulation {
     /// changes, growing only adds slots and shrinking only frees the outermost ones.
     func slots(_ n: Int) -> [(Float, Float)] {
         if let s = slotCache[n] { return s }
-        let sx = rules.bodySpacing, sz = rules.bodySpacing * 1.15
-        let hw = rules.maxSquadHalfWidth
+        let sx = leader?.spacing ?? rules.bodySpacing, sz = sx * 1.15
+        let hw = leader?.width ?? rules.maxSquadHalfWidth
         var all: [(Float, Float, Float)] = []
         let cols = Int(hw / sx) + 2
         for r in -12...12 {
@@ -380,9 +396,10 @@ public final class Simulation {
 
     func addSoldiers(_ n: Int) {
         guard n > 0 else { return }
-        var n = n
+        var n = bank(n)
+        guard n > 0 else { return }
         if mods.has(.reserves) {
-            let cap = Int(mods.threshold[.reserves] ?? 150)
+            let cap = Int(mods.t(.reserves, 150))
             let over = max(0, count + n - max(cap, count))
             if over > 0 { armor += Float(over) * mods.p(.reserves); n -= over }
             if n == 0 { return }
@@ -396,19 +413,13 @@ public final class Simulation {
     func removeSoldiers(_ n: Int, cause: LossCause, near: (Float, Float)? = nil) {
         var n = min(n, count)
         guard n > 0 else { return }
-        if cause != .gate && cause != .sacrifice { n = soak(n, at: near) }
+        let combat = cause != .gate && cause != .sacrifice && cause != .toll
+        if combat { n = soak(amplifyLoss(n), at: near) }
         guard n > 0 else { return }
-        switch cause {
-        case .strike: stats.lostToStrikes += n
-        case .sacrifice: stats.sacrificed += n
-        case .horde: stats.lostToHorde += n
-        case .barrel: stats.lostToBarrels += n
-        case .gate: stats.lostToGates += n
-        case .slam, .crush: stats.lostToBoss += n
-        }
-        if cause != .gate && cause != .sacrifice { provoke() }
+        noteLoss(n, cause)
+        if combat { provoke() }
         count -= n
-        let want = min(count, rules.maxBodies)
+        let want = min(count, bodyCap)
         var removed = 0
         while soldiers.count > want {
             var idx = soldiers.count - 1
@@ -439,23 +450,41 @@ public final class Simulation {
         }
     }
 
-    func spawn(_ e: StageEvent) {
+    func spawn(_ e: StageEvent, now: Bool = false) {
+        // Offers that depend on the weapon in hand are drawn closer to the squad.
+        if !now && stage.plan != nil && e.at - squadZ > 46 {
+            let ws = e.kind == .barrel ? [e.reward?.weapon] : (e.gates ?? []).map { $0.reward?.weapon }
+            if ws.contains(where: { $0 == "*" || $0 == "^" }) { tac.lateSpawns.append(e); return }
+        }
         switch e.kind {
-        case .gates: spawnGates(e.gates ?? [], z: e.at, drift: 0)
+        case .gates:
+            spawnGates(e.gates ?? [], z: e.at, drift: 0)
+        case .obstacle: spawnObstacle(e)
+        case .amp: spawnAmp(e)
         case .strike:
             pendingStrikes.append(e)
         case .barrel:
             var taken: [String] = []
             if let g = e.group {
-                for b in barrels where b.group == g { taken += [b.reward.attachment, b.reward.perk, b.reward.support].compactMap { $0 } }
+                for b in barrels where b.group == g {
+                    taken += [b.reward.attachment, b.reward.perk, b.reward.support, b.reward.weapon.map { "w:" + $0 }].compactMap { $0 }
+                }
             }
             let reward = resolve(e.reward ?? RewardDef(), taken: &taken)
             spawnBarrel(x: e.x ?? 0, z: e.at, hp: e.hp ?? 10, style: e.style ?? .drum,
                         radius: e.radius ?? 1.05, reward: reward, drift: 0)
             barrels[barrels.count - 1].group = e.group ?? 0
+            if isRun, let roll = content.run?.active?.rolling, e.style != .bomb, e.style != .barricade {
+                barrels[barrels.count - 1].drift = roll
+                barrels[barrels.count - 1].rolling = true
+            }
         case .horde:
+            let first = enemies.count
+            if mods.has(.amplifier) && (e.count ?? 0) >= 80 && !inBossFight && e.at - squadZ > 30 { addAmp(before: e.at) }
             spawnHorde(def: content.enemyIndex(e.enemy ?? "") ?? 0, n: e.count ?? 1, x: e.x ?? 0, z: e.at,
                        width: e.width ?? 8, depth: e.depth ?? 6, hpScale: e.hpScale ?? 1, active: false, biteScale: e.biteScale ?? 1)
+            let n = enemies.count - first
+            if let k = e.elites, n > 0 { for j in 0..<min(k, n) { mutate(first + (j * n / k + n / (2 * k)) % n, e.mutation) } }
         case .boss:
             let d = content.bossIndex(e.boss ?? "") ?? 0
             let def = content.bosses[d]
@@ -464,6 +493,9 @@ public final class Simulation {
                         armHP: (def.armHP ?? 0) * s, armMaxHP: (def.armHP ?? 0) * s, phase: 0, mode: .approach,
                         modeStart: tick, modeEnd: tick, attackIndex: 0, current: nil, lastHit: -100,
                         armLastHit: -100, crush: 0, hpScale: s, squadScale: (e.squad ?? 100) / 100)
+            if def.pair != nil, let hp = boss?.hp {
+                boss?.twins = [Twin(x: -2.7, hp: hp / 2, maxHP: hp / 2), Twin(x: 2.7, hp: hp / 2, maxHP: hp / 2)]
+            }
             if isRun && runSeed != guidedSeed {
                 // Each run meets the boss at a different point in its attack pattern.
                 var r = Simulation.layoutRNG(runSeed, stageIndex, 3)
@@ -474,12 +506,13 @@ public final class Simulation {
 
     func spawnGates(_ defs: [GateDef], z: Float, drift: Float) {
         let row = id()
-        var taken: [String] = defs.compactMap { $0.reward }.flatMap { [$0.attachment, $0.perk, $0.support].compactMap { $0 } }.filter { $0 != "*" }
+        var taken: [String] = defs.compactMap { $0.reward }.flatMap { [$0.attachment, $0.perk, $0.support].compactMap { $0 } }.filter { $0 != "*" && $0 != "!" }
         for g in defs {
             gates.append(Gate(id: id(), row: row, baseX: g.x, x: g.x, z: z, width: g.width, value: g.add ?? 0,
                               mult: g.mult ?? 0, perPoint: g.perPoint ?? 0, maxValue: g.max ?? 9999, progress: 0,
                               slide: g.slide ?? 0, slideSpeed: g.slideSpeed ?? 1, drift: drift, used: false,
                               taken: false, lastHit: -100, born: tick, sacrifice: g.sacrifice ?? 0))
+            if mods.has(.overcharge) && g.perPoint != nil { gates[gates.count - 1].maxValue = overcharged(g.max ?? 9999) }
             if let r = g.reward { gates[gates.count - 1].reward = resolve(r, taken: &taken) }
         }
     }
@@ -502,10 +535,12 @@ public final class Simulation {
             // A wavy front edge keeps the crowd from reading as a grid.
             let wave = dsin(u * 9 + z) * min(1.2, depth * 0.15)
             let ez = z + wave + (Float(r) + rng.range(-0.1, 1.1)) * ch
-            let hp = d.hp * hpScale
-            enemies.append(Enemy(id: id(), def: def, x: ex, z: ez, kx: 0, kz: 0, hp: hp, maxHP: hp,
-                                 phase: rng.range(0, 6.28), active: active, alive: true, lastHit: -100,
-                                     bite: (d.bite ?? Float(d.cost)) * biteScale))
+            let hp = d.hp * hpScale * (1 + mods.c(.cursed))
+            var e = Enemy(id: id(), def: def, x: ex, z: ez, kx: 0, kz: 0, hp: hp, maxHP: hp,
+                          phase: rng.range(0, 6.28), active: active, alive: true, lastHit: -100,
+                          bite: (d.bite ?? Float(d.cost)) * biteScale)
+            if d.special { prepare(&e, d) }
+            enemies.append(e)
         }
     }
 
@@ -524,6 +559,7 @@ public final class Simulation {
                 gates[i].x = gates[i].baseX + dsin(time * gates[i].slideSpeed) * gates[i].slide
             }
             gates[i].z -= gates[i].drift * dt
+            if gates[i].hijackAt > 0 && tick >= gates[i].hijackAt && !gates[i].used { hijack(i) }
             guard !gates[i].used, gates[i].z <= squadZ else { continue }
             let row = gates[i].row
             if gates[i].isSpecial {
@@ -547,18 +583,31 @@ public final class Simulation {
                 if d < best - 0.001 || (pick >= 0 && d < best + 0.001 && gates[j].apply(count) < gates[pick].apply(count)) { best = d; pick = j }
             }
             if pick >= 0 { takeGate(pick) }
+            else if gates[i].hijacked && inBossFight {
+                // A hijacked gate that slips past the squad backfires on the boss.
+                let g = gates[i]
+                if g.value < 0, let b = boss {
+                    cue(.backfire, g.x, g.z)
+                    tac.source = .perks
+                    damageBoss(b.maxHP * min(0.08, 0.03 + Float(-g.value) / Float(max(20, count)) * 0.1))
+                    tac.source = .weapons
+                    score += rules.scorePerDodge
+                }
+            }
         }
         for i in barrels.indices where barrels[i].alive {
-            barrels[i].z -= barrels[i].drift * dt
+            if !barrels[i].rolling || barrels[i].z - squadZ < 32 { barrels[i].z -= barrels[i].drift * dt }
             if barrels[i].fuse > 0 && tick >= barrels[i].fuse { damageBarrel(i, barrels[i].hp + 1); continue }
             let b = barrels[i]
             if b.z < squadZ - halfDepth - 3 { barrels[i].alive = false; stats.barrelsMissed += 1; continue }
             guard b.z - b.radius < squadZ + halfDepth + 4, abs(b.x - squadX) < halfWidth + b.radius + 2.5 else { continue }
             let r2 = (b.radius - 0.1) * (b.radius - 0.1)
-            if b.drift == 0, let t = supports.firstIndex(where: { s in
+            let solid = b.drift == 0 || b.rolling
+            if solid, let t = supports.firstIndex(where: { s in
                 let d = content.supportDefs[s.def]
                 return d.slot == .front && abs(s.x - b.x) < b.radius + d.radius * 0.7 && abs(s.z - b.z) < b.radius + d.radius
             }) {
+                if ramBarrel(i) { continue }
                 // The tank rams through and takes the hit on its armor.
                 if b.style == .bomb || supports[t].armor >= supports[t].maxArmor * 0.3 {
                     barrels[i].alive = false
@@ -577,7 +626,7 @@ public final class Simulation {
                 return dx * dx + dz * dz < r2
             }
             guard touched else { continue }
-            if b.drift > 0 {
+            if !solid {
                 // Supply drops during boss fights roll past harmlessly.
                 barrels[i].alive = false
                 continue
@@ -590,6 +639,7 @@ public final class Simulation {
                 pendingBlasts.append((b.x, b.z + 2, 4, (b.reward.blast ?? 0) * 0.5, true))
                 continue
             }
+            if ramBarrel(i) { continue }
             // The barrel bursts on impact and takes a share of the soldiers in its path.
             var inPath = 0
             for s in soldiers where abs(s.x - b.x) < b.radius + 0.2 { inPath += 1 }
@@ -606,7 +656,7 @@ public final class Simulation {
     func damageGate(_ i: Int, _ dmg: Float) {
         guard gates[i].shootable, !gates[i].used, gates[i].value < gates[i].maxValue else { return }
         gates[i].lastHit = tick
-        gates[i].progress += dmg * (1 + mods.p(.banker))
+        gates[i].progress += dmg * (1 + mods.p(.banker)) * (gates[i].hijacked ? 1.5 : 1)
         let before = gates[i].value
         while gates[i].progress >= gates[i].perPoint && gates[i].value < gates[i].maxValue {
             gates[i].progress -= gates[i].perPoint
@@ -627,12 +677,12 @@ public final class Simulation {
         if b.hp > 0 { emit(.hitBarrel(id: b.id, x: b.x, z: b.z - b.radius)); return }
         barrels[i].alive = false
         stats.barrels += 1
-        if b.style != .bomb { stats.rewards += 1 }
+        if b.style != .bomb && b.style != .barricade { stats.rewards += 1 }
         score += rules.scorePerBarrel
         emit(.barrelBroken(barrel: b))
         grant(b.reward, x: b.x, z: b.z)
-        if b.style != .bomb && mods.has(.scavenger) { addSoldiers(max(1, Int((Float(count) * mods.p(.scavenger)).rounded()))) }
-        if b.group != 0 {
+        if b.style != .bomb && b.style != .barricade && mods.has(.scavenger) { recruit(mods.p(.scavenger)) }
+        if b.group != 0 && leader?.unlinked != true {
             for j in barrels.indices where barrels[j].alive && barrels[j].group == b.group {
                 barrels[j].alive = false
                 emit(.barrelForfeited(barrel: barrels[j]))
@@ -642,15 +692,19 @@ public final class Simulation {
 
     func grant(_ r: RewardDef, x: Float, z: Float) {
         if let w = r.weapon, let wi = content.weaponIndex(w) {
-            if wi == weapon { weaponLevel += 1 } else { weapon = wi; weaponLevel = 1 }
+            weaponLevel = levelAfter(wi)
+            if wi != content.baseWeapon(weapon) { weapon = wi }
             stats.weaponsTaken.append(wi)
-            emit(.weaponChanged(weapon: wi, level: weaponLevel))
+            emit(.weaponChanged(weapon: weapon, level: weaponLevel))
+            evolve()
         }
         if let t = r.troops { addSoldiers(t) }
+        if let s = r.share { addSoldiers(max(3, Int((Float(count) * s).rounded()))) }
         if r.damage != nil || r.fireRate != nil {
-            damageMult += r.damage ?? 0
-            rateMult += r.fireRate ?? 0
-            emit(.boost(damage: r.damage ?? 0, fireRate: r.fireRate ?? 0))
+            let k = 1 + mods.p(.blackMarket)
+            damageMult += (r.damage ?? 0) * k
+            rateMult += (r.fireRate ?? 0) * k
+            emit(.boost(damage: (r.damage ?? 0) * k, fireRate: (r.fireRate ?? 0) * k))
         }
         if let blast = r.blast { pendingBlasts.append((x, z, 5, blast, true)) }
         if r.isBuild { gain(r) }
@@ -668,6 +722,7 @@ public final class Simulation {
         if !inBossFight {
             for g in gates where !g.used && g.z > squadZ && g.z < holdZ { holdZ = g.z }
         }
+        gatherAuras()
         for i in enemies.indices where enemies[i].alive {
             var e = enemies[i]
             let d = content.enemies[e.def]
@@ -678,13 +733,14 @@ public final class Simulation {
             if e.burn > 0 {
                 e.burn -= dt
                 e.hp -= e.burnDPS * dt
+                stats.damage[DamageSource.reactions.rawValue] += e.burnDPS * dt
                 if e.hp <= 0 { enemies[i] = e; damageEnemy(i, 0, knock: 1); continue }
             }
             if e.shock > 0 { e.shock -= dt }
             var vx: Float = 0
             var vz = -d.speed
             var slow: Float = 1
-            if e.chill > 0 { e.chill -= dt; slow = 1 - mods.chill }
+            if e.chill > 0 { e.chill -= dt; slow = 1 - (mods.chill > 0 ? mods.chill : 0.4) }
             let toX = squadX - e.x
             if dist < 16 {
                 let urgency = clamp(1.4 - dist / 14, 0.1, 1.3)
@@ -695,7 +751,9 @@ public final class Simulation {
                 vx += dsin(time * 4 + e.phase) * (d.weave ?? 2) * clamp(dist / 12, 0.2, 1)
             case .shambler:
                 vz *= 0.9 + 0.2 * dsin(e.phase * 3)
-            case .bloater:
+            case .saboteur:
+                vx += dsin(time * 5 + e.phase) * (d.weave ?? 2) * clamp(dist / 12, 0.2, 1)
+            default:
                 break
             }
             // Separation from a few neighbours keeps the horde a dense but readable mass.
@@ -713,10 +771,25 @@ public final class Simulation {
                 }
             }
             vx *= slow; vz *= slow
+            if d.special || e.pinned > 0 || e.stun > 0 || e.hasted || !tac.auras.isEmpty {
+                behave(&e, d, dist: dist, holdZ: holdZ, vx: &vx, vz: &vz)
+                if e.mode == 1 || e.mode == 2 { px = 0; pz = 0 }
+            }
             e.x += (vx + e.kx + clamp(px * 6, -3, 3)) * dt
             let prevZ = e.z
             e.z += (vz + e.kz + clamp(pz * 6, -3, 3)) * dt
-            if prevZ >= holdZ && e.z < holdZ + 1.5 + (e.phase * 0.4) { e.z = max(e.z, min(prevZ, holdZ + 1.5 + e.phase * 0.4)) }
+            for o in obstacles where o.kind == .wreck && abs(e.z - o.z) < o.halfLength + 1 {
+                // The horde parts around a wreck.
+                let gap = o.halfWidth + d.radius
+                let off = e.x - o.x
+                if abs(off) < gap {
+                    var dir: Float = off < 0 ? -1 : 1
+                    if o.x - gap < -rules.roadHalfWidth + 0.8 { dir = 1 } else if o.x + gap > rules.roadHalfWidth - 0.8 { dir = -1 }
+                    e.x += dir * 5 * dt
+                    if abs(e.z - o.z) < o.halfLength { e.x = o.x + dir * gap }
+                }
+            }
+            if !(d.behavior == .saboteur && (e.mode == 1 || e.mode == 2)) && prevZ >= holdZ && e.z < holdZ + 1.5 + (e.phase * 0.4) { e.z = max(e.z, min(prevZ, holdZ + 1.5 + e.phase * 0.4)) }
             e.kx *= 0.86; e.kz *= 0.86
             for b in barrels where b.alive {
                 let dx = e.x - b.x, dz = e.z - b.z
@@ -740,6 +813,7 @@ public final class Simulation {
                     if absorbedAccum >= 1 { stats.absorbed += Int(absorbedAccum); absorbedAccum -= absorbedAccum.rounded(.down) }
                     e.alive = false
                     enemies[i] = e
+                    if d.behavior == .charger { endCharge(e, dodged: false) }
                     emit(.armorHit(x: e.x, z: e.z))
                     if d.behavior == .bloater { emit(.explosion(x: e.x, z: e.z, radius: d.blastRadius ?? 2, big: true)) }
                     else { emit(.enemyDied(def: e.def, x: e.x, z: e.z, phase: e.phase, force: 3)) }
@@ -752,6 +826,11 @@ public final class Simulation {
                 if ex * ex + ez * ez < 1 {
                     e.alive = false
                     enemies[i] = e
+                    if d.behavior == .charger && chargeContact(e, d) {
+                        endCharge(e, dodged: false)
+                        emit(.enemyDied(def: e.def, x: e.x, z: e.z, phase: e.phase, force: 0))
+                        continue
+                    }
                     biteAccum += e.bite * (1 - mods.p(.bulwark))
                     if biteAccum >= 0.999 {
                         let n = Int(biteAccum + 0.001)
@@ -763,6 +842,7 @@ public final class Simulation {
                     else { emit(.enemyDied(def: e.def, x: e.x, z: e.z, phase: e.phase, force: 0)) }
                     continue
                 }
+                if e.mode == 2 && d.behavior == .charger && e.z < squadZ - halfDepth - 1 { endCharge(e, dodged: true) }
                 if e.z < squadZ - halfDepth - 6 { e.alive = false }
             }
             enemies[i] = e
@@ -772,6 +852,7 @@ public final class Simulation {
     func damageEnemy(_ i: Int, _ dmg: Float, knock: Float) {
         guard enemies[i].alive else { return }
         let d = content.enemies[enemies[i].def]
+        stats.damage[tac.source.rawValue] += max(0, min(dmg, enemies[i].hp))
         enemies[i].hp -= dmg
         enemies[i].lastHit = tick
         enemies[i].active = true
@@ -787,14 +868,15 @@ public final class Simulation {
                 score += rules.scorePerKill * d.cost + min(3, streak / 100)
                 if mods.has(.rally) {
                     rallyKills += 1
-                    if Float(rallyKills) >= (mods.threshold[.rally] ?? 100) {
+                    if Float(rallyKills) >= mods.t(.rally, 100) {
                         rallyKills = 0
-                        addSoldiers(max(1, Int((Float(count) * mods.p(.rally)).rounded())))
+                        recruit(mods.p(.rally))
                         trigger(.rally)
                     }
                 }
             }
             emit(.enemyDied(def: e.def, x: e.x, z: e.z, phase: e.phase, force: knock))
+            onKill(e, d)
             if d.behavior == .bloater {
                 pendingBlasts.append((e.x, e.z, d.blastRadius ?? 3, (d.blastDamage ?? 20) * e.maxHP / d.hp, true))
             }
@@ -863,7 +945,7 @@ public final class Simulation {
 
     /// Share of the squad's fire that would land on the target at `x` from where it stands now.
     public func fireShare(on id: Int) -> Float {
-        let t = aimTargets(weaponDef.range)
+        let t = aimTargets(structureRange)
         guard let k = t.firstIndex(where: { $0.id == id }), !soldiers.isEmpty else { return 0 }
         return Float(assignTargets(t).filter { $0 == k }.count) / Float(soldiers.count)
     }
@@ -877,15 +959,16 @@ public final class Simulation {
         fireAccum += streams * dt
         guard fireAccum >= 1 else { return }
         let bossFight = inBossFight
-        let targets = aimTargets(w.range)
+        let sRange = structureRange
+        let targets = aimTargets(sRange)
         let aims = assignTargets(targets)
         var fanTargets: [Int] = []
         if aims.contains(-1), let fan = rules.hordeFan {
-            let fanReach: Float = bossFight ? 6 : fan * min(1, 0.5 + Float(soldiers.count) / 24)
+            let fanReach: Float = bossFight ? 6 : fan * min(1, 0.5 + Float(soldiers.count) / 24) * (1 - mods.c(.tunnel))
             var first = Float.greatestFiniteMagnitude
             for e in enemies where e.alive && e.z > squadZ && abs(e.x - squadX) < fanReach + halfWidth { first = min(first, e.z) }
             if first < squadZ + (bossFight ? 11 : w.range) {
-                let band: Float = w.kind == .rocket ? 7 : 4
+                let band: Float = w.lobbed ? 7 : 4
                 for i in enemies.indices where enemies[i].alive && enemies[i].z > squadZ && enemies[i].z < first + band && abs(enemies[i].x - squadX) < fanReach + halfWidth { fanTargets.append(i) }
             }
         }
@@ -895,6 +978,9 @@ public final class Simulation {
         if defend && fanTargets.isEmpty {
             for i in enemies.indices where enemies[i].alive && enemies[i].z > squadZ && enemies[i].z - squadZ < halfDepth + 9 && abs(enemies[i].x - squadX) < halfWidth + 1.5 { fanTargets.append(i) }
         }
+        var prey: Int?
+        if w.hunter != nil && !bossFight { prey = huntTarget(range: w.range) }
+        let pierce = (w.pierce ?? 0) + (leader?.pierce ?? 0)
         while fireAccum >= 1 {
             fireAccum -= 1
             // Round-robin with jitter keeps both halves of a split squad firing evenly.
@@ -904,13 +990,14 @@ public final class Simulation {
             let s = soldiers[si]
             let z0 = s.z + 0.5
             var range = w.range + (squadZ - s.z)
+            if bossFight { range = max(range, 34) }
             var vx = (squadX - s.x) * (rules.aimConverge ?? 0) * w.speed / 16 + rng.range(-w.spread, w.spread)
             let focused = aims[si] >= 0 && !(defend && rng.unit() < 0.5)
             if focused {
                 let t = targets[aims[si]]
                 let tx = clamp(s.x, t.x - t.focus, t.x + t.focus)
                 vx = (tx - s.x) * w.speed / max(3, t.z - z0)
-                if w.kind == .rocket { range = max(range, t.z - z0 + 2) }
+                if w.lobbed || sRange > w.range { range = max(range, t.z - z0 + 2) }
             }
             // In a boss fight a share of the squad holds off the escort while the rest hit the boss.
             let clearing = !focused && !fanTargets.isEmpty && (!bossFight || rng.unit() < 0.25)
@@ -921,13 +1008,27 @@ public final class Simulation {
                 if abs(t2.x - s.x) < abs(t.x - s.x) { t = t2 }
                 let dz = max(2, t.z - z0)
                 vx = clamp((t.x - s.x) / dz, -0.6, 0.6) * w.speed
-                if w.kind == .rocket { range = max(1, dz - 1) }
-            } else if w.kind == .rocket && !focused { range = rocketRange(x: s.x, from: z0, max: range) }
+                if w.lobbed { range = max(1, dz - 1) }
+                if let k = prey, enemies[k].alive, rng.unit() < 0.7 {
+                    let q = enemies[k]
+                    vx = clamp((q.x - s.x) / max(2, q.z - z0), -0.6, 0.6) * w.speed
+                }
+                if w.kind == .grenade && !bossFight, !defend, let (gx, gz) = lobTarget(x: s.x, from: z0, range: w.range, front: t.z, speed: w.speed) {
+                    let gd = max(1.5, gz - z0)
+                    vx = clamp((gx - s.x) / gd, -0.6, 0.6) * w.speed
+                    range = gd
+                }
+            } else if w.lobbed && !focused { range = rocketRange(x: s.x, from: z0, max: range) }
             if bossFight && !clearing && !focused, let b = boss {
                 // Pull stray edge shots onto the boss. Soldiers lined up with the arm or the
                 // weak point take that; the rest hit the body.
                 let def = content.bosses[b.def]
                 let r = def.radius
+                if !b.twins.isEmpty {
+                    let bx = bossAimX(b)
+                    let tx = clamp(s.x, bx - r * 0.7, bx + r * 0.7)
+                    vx = (tx - s.x) * w.speed / max(4, b.z - r * 0.6 - z0)
+                } else {
                 let ax = b.x + (def.armOffset ?? 2), ar = def.armRadius ?? 1
                 let wx = b.x + b.weakX, wr = def.weakRadius ?? 0
                 let onArm = b.hasArm && (abs(squadX - ax) < ar * 0.6 || abs(s.x - ax) < ar)
@@ -940,9 +1041,33 @@ public final class Simulation {
                     let tx = clamp(s.x, b.x - r * 0.8, b.x + r * 0.8)
                     vx = (tx - s.x) * w.speed / max(4, b.z - r * 0.6 - z0)
                 }
+                }
             }
-            projectiles.append(Projectile(x: s.x, z: z0, vx: vx, vz: w.speed,
-                                          startZ: z0, range: range, damage: dmg, weapon: weapon, alive: true, bounces: mods.bounces))
+            var p = Projectile(x: s.x, z: z0, vx: vx, vz: w.speed,
+                               startZ: z0, range: range, damage: dmg, weapon: weapon, alive: true, bounces: mods.bounces)
+            p.pierce = pierce
+            p.hops = w.bounces ?? 0
+            if mods.has(.slug) {
+                tac.shots += 1
+                if tac.shots >= max(2, Int(mods.t(.slug, 10) * min(1, w.maxStreams / 60))) {
+                    tac.shots = 0
+                    p.slug = true; p.damage *= mods.p(.slug); p.pierce += 6
+                }
+            }
+            if let n = w.pellets, n > 1 {
+                // Pellets fan out over a crowd and stay tight on a structure or boss.
+                let spread = (focused || (bossFight && !clearing) ? 0.04 : (w.fan ?? 0.2)) * w.speed
+                p.damage /= Float(n)
+                for k in 0..<n {
+                    var q = p
+                    q.vx = vx + (Float(k) / Float(n - 1) * 2 - 1) * spread
+                    projectiles.append(q)
+                }
+            } else { projectiles.append(p) }
+            if w.kind == .arc && rng.unit() < 0.5 {
+                let len = min(range, 12)
+                emit(.arc(x0: s.x, z0: z0, x1: s.x + vx / w.speed * len, z1: z0 + len))
+            }
             if mods.split > 0 {
                 // Side shots peel off alternately. Against a structure they stay on target at half value.
                 splitSide = -splitSide
@@ -979,7 +1104,8 @@ public final class Simulation {
             p.z += p.vz * dt
             p.x += p.vx * dt
             let sup = p.support >= 0 ? content.supportDefs[p.support] : nil
-            let rocket = sup.map { $0.heavy == true } ?? (w.kind == .rocket)
+            let rocket = sup.map { $0.heavy == true } ?? w.lobbed
+            if sup == nil { amplify(&p, from: z0) }
 
             var hitZ = Float.greatestFiniteMagnitude
             var kind = 0, idx = -1
@@ -1000,7 +1126,7 @@ public final class Simulation {
             }
             if !rocket {
                 let mid = (z0 + p.z) / 2
-                grid.forEach(x: p.x, z: mid, radius: 1.2) { j in
+                grid.forEach(x: p.x, z: mid, radius: max(1.2, (p.z - z0) / 2 + 0.8)) { j in
                     let e = enemies[j]
                     guard e.alive, e.id != p.skip else { return }
                     let r = content.enemies[e.def].radius + 0.12
@@ -1017,7 +1143,11 @@ public final class Simulation {
                     if az <= p.z && abs(p.x - ax) <= (def.armRadius ?? 1) && az < hitZ { hitZ = az; kind = 5 }
                 }
                 let bz = b.z - def.radius * 0.6
-                if bz <= p.z && abs(p.x - b.x) <= def.radius && bz < hitZ { hitZ = bz; kind = 4 }
+                if b.twins.isEmpty {
+                    if bz <= p.z && abs(p.x - b.x) <= def.radius && bz < hitZ { hitZ = bz; kind = 4 }
+                } else {
+                    for t in b.twins where !t.down && bz <= p.z && abs(p.x - t.x) <= def.radius && bz < hitZ { hitZ = bz; kind = 4 }
+                }
             }
 
             if sup != nil {
@@ -1034,24 +1164,46 @@ public final class Simulation {
             if kind != 0 {
                 p.alive = false
                 switch kind {
-                case 1: damageGate(idx, p.damage)
-                case 2: damageBarrel(idx, p.damage * w.structureMultiplier)
+                case 1: damageGate(idx, p.damage * (w.reachScale ?? 1))
+                case 2: damageBarrel(idx, p.damage * w.structureMultiplier * (w.reachScale ?? 1))
                 case 3:
                     if !inBossFight && structureAhead(x: p.x, z: hitZ, within: p.startZ + p.range - hitZ) {
                         // Fire aimed at a barrel or gate punches through the crowd in front of it,
                         // so a horde never makes a priced target unreachable.
-                        if attachments.isEmpty { damageEnemy(idx, p.damage * 0.25, knock: w.knockback) }
-                        else { strike(idx, p.damage * 0.25, knock: w.knockback, heavy: mods.impact > 0, shock: false, squad: true) }
+                        var through = p.damage * (w.hunter != nil ? 1 : 0.25)
+                        if w.hunter != nil { through *= hitScale(idx, p, w) }
+                        if enemies[idx].shield > 0 || enemies[idx].mutation != nil { through = shieldHit(idx, through, w, angle: p.vx / max(1, p.vz)) }
+                        if attachments.isEmpty && w.kind != .arc { damageEnemy(idx, through, knock: w.knockback) }
+                        else { strike(idx, through, knock: w.knockback, heavy: mods.impact > 0, shock: w.kind == .arc, squad: true) }
                         p.damage *= 0.96; p.alive = true; p.z = hitZ + 0.3
                         projectiles[i] = p
                         continue
                     }
-                    if let fb = rules.focusBonus, !inBossFight, abs(enemies[idx].x - squadX) < 1.6 { p.damage *= 1 + fb }
-                    if mods.has(.overwatch) && !inBossFight && hitZ - squadZ > (mods.threshold[.overwatch] ?? 10) {
-                        p.damage *= 1 + mods.p(.overwatch)
+                    let carried = p.damage
+                    if p.skip == 0 || p.bounces < mods.bounces {
+                        if !inBossFight, abs(enemies[idx].x - squadX) < 1.6 { p.damage *= 1 + focusBonus }
+                        if mods.has(.overwatch) && !inBossFight && hitZ - squadZ > mods.t(.overwatch, 10) {
+                            p.damage *= 1 + mods.p(.overwatch)
+                        }
                     }
-                    let over = p.damage - enemies[idx].hp
-                    if attachments.isEmpty { damageEnemy(idx, p.damage, knock: w.knockback) } else { squadHit(idx, p.damage, w) }
+                    var hit = p.damage * hitScale(idx, p, w)
+                    var blocked = false
+                    if enemies[idx].shield > 0 || enemies[idx].mutation != nil {
+                        blocked = enemies[idx].shield > 0
+                        hit = shieldHit(idx, hit, w, angle: p.vx / max(1, p.vz))
+                        blocked = blocked && enemies[idx].shield > 0
+                    }
+                    let over = hit - enemies[idx].hp
+                    if attachments.isEmpty && w.kind != .arc { damageEnemy(idx, hit, knock: w.knockback) } else { squadHit(idx, hit, w) }
+                    if w.proto != nil { protoHit(idx, hit, w) }
+                    if p.pierce > 0 && !inBossFight && (!blocked || w.proto?.effect == .rail) {
+                        p.pierce -= 1
+                        p.damage = carried * (w.pierce != nil ? 0.85 : 0.6)
+                        p.alive = true; p.z = hitZ + 0.3; p.skip = enemies[idx].id
+                        projectiles[i] = p
+                        continue
+                    }
+                    if blocked && !inBossFight { projectiles[i] = p; continue }
                     if inBossFight {
                         // The boss's escort soaks up only a little fire, so the fight keeps moving.
                         if let c = w.cleave, c > 0 { _ = cleave(x: p.x, z: hitZ, r: c * 1.3, dmg: p.damage * 0.3, knock: w.knockback) }
@@ -1069,19 +1221,26 @@ public final class Simulation {
                     } else if p.bounces > 0 {
                         bounce(&p, from: idx)
                     }
-                case 4: bossHit(p.damage, x: p.x, heavy: mods.impact > 0 || w.heavy == true, squad: true, shock: mods.shock > 0)
+                case 4: bossHit(p.damage, x: p.x, heavy: mods.impact > 0 || w.heavy == true, squad: true, shock: mods.shock > 0 || w.kind == .arc)
                 case 5: damageArm(p.damage * (1 + mods.p(.giantSlayer)))
                 default: break
                 }
                 if rocket {
                     pendingBlasts.append((p.x, hitZ + 0.5, w.splash * blastScale, p.damage * blastScale * (kind == 2 ? 0.6 : (kind >= 4 ? 0.2 : 0.5)), false))
+                    if w.proto != nil && kind < 4 { protoBlast(p.x, hitZ + 0.5, p.damage * 0.6, w) }
                 }
             } else if p.z - p.startZ >= p.range {
                 p.alive = false
                 if rocket {
-                    var fb = !inBossFight && abs(p.x - squadX) < 1.6 ? 1 + (rules.focusBonus ?? 0) : 1
-                    if mods.has(.overwatch) && !inBossFight && p.z - squadZ > (mods.threshold[.overwatch] ?? 10) { fb *= 1 + mods.p(.overwatch) }
+                    var fb = !inBossFight && abs(p.x - squadX) < 1.6 ? 1 + focusBonus : 1
+                    if mods.has(.overwatch) && !inBossFight && p.z - squadZ > mods.t(.overwatch, 10) { fb *= 1 + mods.p(.overwatch) }
+                    if mods.has(.closeQuarters) && !inBossFight && p.z - squadZ < mods.t(.closeQuarters) { fb *= 1 + mods.p(.closeQuarters) }
                     pendingBlasts.append((p.x, p.z, w.splash * blastScale, p.damage * blastScale * fb, false))
+                    if w.proto != nil { protoBlast(p.x, p.z, p.damage, w) }
+                    if p.hops > 0 {
+                        // Grenades skip onward and burst again.
+                        p.hops -= 1; p.alive = true; p.startZ = p.z; p.range = 4; p.damage *= 0.6; p.vx *= 0.5
+                    }
                 }
             }
             projectiles[i] = p
@@ -1133,12 +1292,15 @@ public final class Simulation {
             var (x, z, r, dmg, big) = pendingBlasts[n]
             if big { r *= blastScale; dmg *= blastScale }
             n += 1
+            tac.source = .blasts
+            let hunt = 1 + mods.p(.hunter)
             emit(.explosion(x: x, z: z, radius: r, big: big))
             for j in enemies.indices where enemies[j].alive {
                 let dx = enemies[j].x - x, dz = enemies[j].z - z
                 let d2 = dx * dx + dz * dz
                 if d2 < r * r {
-                    let f = 1 - 0.5 * d2.squareRoot() / r
+                    var f = 1 - 0.5 * d2.squareRoot() / r
+                    if hunt > 1 && (enemies[j].mutation != nil || content.enemies[enemies[j].def].special) { f *= hunt }
                     enemies[j].kx += dx * 2
                     if attachments.isEmpty { damageEnemy(j, dmg * f, knock: 6) }
                     else if big { strike(j, dmg * f, knock: 6, heavy: true, shock: false, squad: false) }
@@ -1163,8 +1325,12 @@ public final class Simulation {
                     } else { damageBarrel(j, dmg) }
                 }
                 if let b = boss, inBossFight, abs(b.z - z) < r + content.bosses[b.def].radius { damageBoss(dmg * 0.5) }
+                if mods.has(.volatile) && abs(z - squadZ) < r + halfDepth && abs(x - squadX) < r + halfWidth * 0.5 {
+                    removeSoldiers(max(1, Int(Float(count) * mods.c(.volatile))), cause: .barrel, near: (x, z))
+                }
             }
         }
+        tac.source = .weapons
         pendingBlasts.removeAll(keepingCapacity: true)
     }
 
@@ -1175,7 +1341,8 @@ public final class Simulation {
         let z = squadZ
         gates.removeAll { $0.z < z - 12 }
         let t = tick
-        hazards.removeAll { $0.done && t > $0.hitAt + 30 }
+        hazards.removeAll { $0.done && $0.linger <= 0 && t > $0.hitAt + 30 }
+        if !tac.pendingSpawns.isEmpty { enemies += tac.pendingSpawns; tac.pendingSpawns.removeAll() }
     }
 
     /// Order-sensitive hash of the simulation state, for determinism checks.

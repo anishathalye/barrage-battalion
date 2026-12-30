@@ -12,7 +12,7 @@ from mathutils import Euler
 from mathutils.bvhtree import BVHTree
 
 # Surface ids for the renderer's triplanar detail textures, stored in nrm.w.
-NONE, CONCRETE, METAL, RUST, FABRIC, WOOD, SKIN, CAMO = range(8)
+NONE, CONCRETE, METAL, RUST, FABRIC, WOOD, SKIN, CAMO, SAND, SANDSTONE = range(10)
 LEATHER = SKIN
 
 
@@ -34,7 +34,7 @@ def mix(a, b, t):
 class Mat:
     """Surface description.
 
-    tex    detail texture id (NONE..CAMO)
+    tex    detail texture id (NONE..SANDSTONE)
     noise  amplitude of low-frequency colour mottling
     wear   strength of lighter, chipped colour on bevels and convex edges
     wear_c colour of the wear (defaults to a lighter base colour)

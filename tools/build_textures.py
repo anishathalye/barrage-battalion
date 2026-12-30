@@ -11,7 +11,7 @@ JPEG per layer and per sky, each prefixed by its u32 byte length.
 
 Layer channels: R, G = normal x, y (y points up the image), B = brightness
 (0.5 leaves the surface unchanged). Layer 0 is asphalt for the road; layers
-1-7 match the surface ids in meshkit.py.
+1-9 match the surface ids in meshkit.py, and layer 10 is desert asphalt.
 Skies hold the upper hemisphere with mean brightness 1, stored as sqrt(x / (1 + x)).
 """
 import os, struct, subprocess, sys, tempfile
@@ -29,6 +29,8 @@ REPOS = {
     'metal': ('polyhaven-textures-metal', '71e052980d6e7ef1adf83dadd58d993af5f93192'),
     'textile': ('polyhaven-textures-textiles-and-leather-2', '027e0b7af6b56f78c4516e8b707412aecb42b146'),
     'wood': ('polyhaven-textures-wood-3', '208f39d27b7abf79417849e0a599b229f82e6198'),
+    'ground': ('polyhaven-textures-ground-and-terrain-5', 'de5ffb94a2343f8d51c740665d25cd77745146b7'),
+    'stone': ('polyhaven-textures-stone', '23c97006b0473a12d97188c5d9b05d098819091c'),
     'sky': ('polyhaven-hdris-pure-skies', 'fe4e7f18f2f4f589354a9b83a7ac3ba3b9495d6d'),
 }
 # repo, asset, brightness spread, normal spread, diffuse suffix
@@ -41,7 +43,18 @@ LAYERS = [
     ('wood', 'plywood', 0.11, 0.08, 'diff'),
     ('textile', 'leather_red_02', 0.08, 0.10, 'coll1'),
 ]
+# These follow the camouflage layer.
+DESERT_LAYERS = [
+    ('ground', 'sand_02', 0.11, 0.14, 'diff'),
+    ('stone', 'cliff_side', 0.13, 0.15, 'diff'),
+    ('asphalt', 'asphalt_04', 0.12, 0.15, 'diff'),
+]
 SKIES = ['kloofendal_48d_partly_cloudy_puresky', 'industrial_sunset_02_puresky', 'belfast_sunset_puresky']
+# asset, dust color, dust strength at the horizon
+DESERT_SKIES = [
+    ('qwantani_noon_puresky', (1.2, 1.0, 0.8), 0.4),
+    ('qwantani_sunset_puresky', (1.25, 0.95, 0.72), 0.2),
+]
 
 
 def fetch(repo, path):
@@ -122,9 +135,27 @@ def sky(asset):
     return az, np.sqrt(a / (1 + a))
 
 
+def dusty(asset, dust, amount):
+    """Adds a band of airborne dust above the horizon and renormalizes to mean brightness 1."""
+    az, enc = sky(asset)
+    x = enc ** 2
+    a = x / np.maximum(1 - x, 1e-4)
+    elev = (1 - (np.arange(SH) + 0.5) / SH) * np.pi / 2
+    k = (amount * np.exp(-elev / 0.16))[:, None, None]
+    dust = np.array(dust) / (np.array(dust) @ LUM)
+    lum = (a @ LUM)[..., None]
+    # Dust flattens contrast along the horizon and lifts it slightly.
+    band = lum.mean(1, keepdims=True)
+    a = a * (1 - k) + dust * (0.5 * lum + 0.5 * band) * 1.1 * k
+    w = np.cos(elev)[:, None]
+    a = a / ((a @ LUM * w).sum() / (w.sum() * SW))
+    return az, np.sqrt(a / (1 + a))
+
+
 layers = [layer(*l) for l in LAYERS]
 layers.append(camo(layers[4]))
-skies = [sky(s) for s in SKIES]
+layers += [layer(*l) for l in DESERT_LAYERS]
+skies = [sky(s) for s in SKIES] + [dusty(*s) for s in DESERT_SKIES]
 out = bytearray(b'BBTX' + struct.pack('<5I', N, len(layers), SW, SH, len(skies)))
 out += struct.pack(f'<{len(skies)}f', *[az for az, _ in skies])
 for img in [np.clip(l, -0.5, 0.5) + 0.5 for l in layers] + [s for _, s in skies]:

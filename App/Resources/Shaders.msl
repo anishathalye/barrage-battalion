@@ -13,7 +13,7 @@ struct Uniforms {
     float4 skyColor;
     float4 groundColor;
     float4 fogColor;   // w = density
-    float4 params;     // x = scroll, y = exposure, z = flash, w = shadow texel
+    float4 params;     // x = scroll, y = 1 in the desert, w = shadow texel
     float4 env;        // x = sky photo, y = azimuth shift, z = share of the photo's own color, w = contrast
     float4 envTint;    // rgb = gain on the sky photo
 };
@@ -46,6 +46,16 @@ float3 rotZ(float3 p, float a) { float c = cos(a), s = sin(a); return float3(p.x
 void animate(int bone, float4 an, float4 ext, constant Pivots& pv, thread float3& p, thread float3& n) {
     int mode = int(an.z);
     if (mode == 0) return;
+    if (mode == 9) { // canyon wall end: the crest sinks into the ground toward the end at z = 20 * an.x
+        float t = saturate((p.z * an.x + 14.0) / 34.0);
+        float k = 1 - t * t * (3 - 2 * t) * 0.97;
+        float dk = -0.97 * 6 * t * (1 - t) / 34.0 * an.x;
+        float y = max(p.y, 0.0);
+        float slope = y * dk;
+        p.y = p.y > 0 ? y * k - t * t * 1.5 : p.y - t * t * 1.5;
+        n = normalize(float3(n.x, n.y / max(k, 0.3), n.z - slope * n.y / max(k, 0.3)));
+        return;
+    }
     float ph = an.x, amp = an.y;
     float s = sin(ph), c = cos(ph);
     float3 piv = pv.p[bone].xyz;
@@ -202,8 +212,13 @@ float3 applyFog(float3 col, float3 wp, constant Uniforms& u) {
     float d = length(v);
     float f = 1 - exp(-max(0.0, d - 70.0) * u.fogColor.w);
     float3 fc = skyGrad(normalize(float3(v.x, max(v.y, 0.0) * 0.3 + 0.01, v.z)), u);
-    return mix(col, fc, min(f, 0.7));
+    // In the clear desert air, tall rock stands out above the dust on the ground.
+    float cap = u.params.y > 0.5 ? mix(0.7, 0.5, saturate(wp.y / 60.0)) : 0.7;
+    return mix(col, fc, min(f, cap));
 }
+
+// Broad patches of lighter and darker sand, shared by the modelled roadside and the plain beyond it.
+float sandPatch(float2 p) { return 0.86 + 0.28 * (vnoise(p * 0.045) * 0.65 + vnoise(p * 0.17 + 7.0) * 0.35); }
 
 float3 shade(float3 alb, float3 n, float3 wp, float rough, float metal, float ao, float sh, constant Uniforms& u,
              texture2d_array<float> skies) {
@@ -250,7 +265,7 @@ struct MOut {
 };
 
 // Tiles per object unit, brightness strength, bump strength, roughness swing. Indexed by surface id.
-constant float4 SURF[8] = {
+constant float4 SURF[11] = {
     float4(1.0, 0.0, 0.0, 0.0),
     float4(0.35, 1.1, 1.2, 0.3),   // concrete
     float4(0.6, 1.0, 1.0, 0.8),    // painted metal
@@ -259,6 +274,9 @@ constant float4 SURF[8] = {
     float4(0.8, 1.1, 1.0, 0.4),    // wood
     float4(1.8, 0.8, 0.9, 0.4),    // skin and leather
     float4(0.9, 1.2, 0.8, 0.2),    // camouflage
+    float4(0.2, 0.6, 0.7, 0.2),    // sand
+    float4(0.12, 0.9, 1.1, 0.3),   // sandstone
+    float4(0.3, 1.1, 1.0, 0.4),    // desert asphalt
 };
 
 vertex MOut meshVS(uint vid [[vertex_id]], uint iid [[instance_id]],
@@ -271,7 +289,7 @@ vertex MOut meshVS(uint vid [[vertex_id]], uint iid [[instance_id]],
     int bone = v.mat.z & 15;
     bool tinted = (v.mat.z & 16) != 0;
     MOut o;
-    o.surf = uint(clamp(int(v.nrm.w), 0, 7));
+    o.surf = uint(clamp(int(v.nrm.w), 0, 10));
     o.op = p; o.on = n;
     o.ax = normalize(float3(ins.r0.x, ins.r1.x, ins.r2.x) + 1e-6);
     o.ay = normalize(float3(ins.r0.y, ins.r1.y, ins.r2.y) + 1e-6);
@@ -281,10 +299,10 @@ vertex MOut meshVS(uint vid [[vertex_id]], uint iid [[instance_id]],
     o.pos = u.viewProj * float4(o.wp, 1);
     if ((int(ins.ext.y) >> bone) & 1) o.pos = float4(0, 0, -2, 1);
     float3 c = toLinear(float3(v.col.rgb) / 255.0);
-    if (tinted) c *= ins.tint.rgb; else c *= mix(float3(1), ins.tint.rgb, ins.anim.z > 0.5 ? 1.0 : 0.0);
+    if (tinted) c *= ins.tint.rgb; else c *= mix(float3(1), ins.tint.rgb, abs(ins.anim.z) > 0.25 ? 1.0 : 0.0);   // mode 0.4 tints a static prop
     o.col = float4(c, float(v.col.a) / 255.0);
     o.mat = float3(float(v.mat.x) / 255.0, float(v.mat.y) / 255.0, float(v.mat.w) / 255.0);
-    o.fx = float4(ins.tint.a, ins.ext.x, ins.anim.z > 0.5 ? 1.0 : 0.0, p.y);
+    o.fx = float4(ins.tint.a, ins.ext.x, ins.anim.z > 0.5 && ins.anim.z < 8.5 ? 1.0 : 0.0, p.y);
     return o;
 }
 
@@ -298,7 +316,22 @@ fragment float4 meshFS(MOut in [[stage_in]], bool front [[front_facing]], consta
     float3 alb = in.col.rgb;
     float rough = in.mat.x, metal = in.mat.y, ao = in.mat.z;
     float3 gx = dfdx(in.op), gy = dfdy(in.op);
-    if (in.surf > 0) {
+    if (in.surf == 8) {
+        // Sand is laid in world space at two scales so the 20 m segments do not repeat.
+        float4 S = SURF[8];
+        float2 q = in.wp.xz;
+        float2 a = float2(q.x, -q.y) * S.x, bq = float2(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8) * S.x * 0.37;
+        float3 t1 = detail.sample(tileSamp, a, 8).rgb - 0.5;
+        float3 t2 = detail.sample(tileSamp, bq, 8).rgb - 0.5;
+        float patchy = sandPatch(q);
+        float k = saturate((patchy - 0.86) / 0.28);
+        float3 t = mix(t1, t2, 0.3 + 0.4 * k);
+        n = normalize(n + float3(t.x, 0, t.y) * S.z * 1.6);
+        // Farther out, the modelled tint repeats with each segment, so world-space patches take over.
+        alb = mix(alb, float3(0.345, 0.276, 0.2), 0.6 * smoothstep(10.0, 16.0, abs(q.x)));
+        alb *= max(0.2, 1 + t.b * S.y * 1.8) * mix(1.0, patchy, smoothstep(6.0, 10.0, abs(q.x)));
+        rough = clamp(rough - t.b * S.w, 0.08, 1.0);
+    } else if (in.surf > 0) {
         float4 S = SURF[in.surf];
         float3 w = abs(in.on); w = w * w; w = w * w; w /= (w.x + w.y + w.z + 1e-5);
         float3 p = in.op * S.x;
@@ -390,9 +423,11 @@ fragment float4 roadFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]],
     float big = fbm(p * 0.18);
     float mid = vnoise(p * 1.7);
     // Two scales of scanned asphalt, the second rotated, hide the tiling.
-    float3 t1 = detail.sample(tileSamp, p / 3.2, 0).rgb - 0.5;
+    bool desert = u.params.y > 0.5;
+    uint layer = desert ? 10 : 0;
+    float3 t1 = detail.sample(tileSamp, p / 3.2, layer).rgb - 0.5;
     float2 q2 = float2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) / 7.3;
-    float3 t2 = detail.sample(tileSamp, q2, 0).rgb - 0.5;
+    float3 t2 = detail.sample(tileSamp, q2, layer).rgb - 0.5;
     float stain = detail.sample(tileSamp, p / 23.0, 1).b - 0.5;
     float grain = t1.b * 0.6 + t2.b * 0.7;
     float3 alb = float3(0.052, 0.053, 0.058) * (0.8 + 0.4 * big) * (0.94 + 0.12 * mid);
@@ -419,14 +454,37 @@ fragment float4 roadFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]],
     float worn = saturate(0.6 + 0.6 * vnoise(p * 3.0) + grain * 1.5);
     alb = mix(alb, float3(0.4, 0.4, 0.39), saturate(mk + edge) * worn * 0.8);
     alb = mix(alb, float3(0.36, 0.25, 0.08), yel * worn * 0.6);
+    if (desert) {
+        // Sun-bleached highway with dust drifting in from the shoulders.
+        float3 dust = float3(0.2, 0.17, 0.13) * (0.85 + 0.3 * mid) * max(0.6, 1 + grain);
+        alb *= float3(1.3, 1.2, 1.1);
+        float drift = smoothstep(4.6, 6.2, abs(p.x) + (big - 0.5) * 2.5 + (mid - 0.5) * 0.5) * 0.5;
+        float haze = smoothstep(0.5, 0.75, fbm(p * float2(0.5, 0.12) + 9.0)) * 0.25;
+        alb = mix(alb, dust, saturate(drift + haze));
+        // The last strip meets the color of the modelled verge.
+        alb = mix(alb, float3(0.1, 0.092, 0.083) * max(0.7, 1 + grain * 0.6), smoothstep(5.2, 5.6, abs(p.x)));
+        joint = 0;
+    }
     alb = mix(alb, float3(0.02), joint);
-    float2 bump = (t1.xy + t2.xy * 0.7) * 0.7 * (0.4 + 0.6 * fade);
+    float2 bump = (t1.xy + t2.xy * 0.7) * (desert ? 1.0 : 0.7) * (0.4 + 0.6 * fade);
     float3 n = normalize(float3(bump.x, 1, bump.y));
-    float ao = 1 - 0.45 * smoothstep(4.6, 5.6, abs(p.x));
+    float ao = desert ? 1.0 : 1 - 0.45 * smoothstep(4.6, 5.6, abs(p.x));
     float sh = shadowAt(in.wp, float3(0, 1, 0), u, sm);
     float rough = clamp(mix(0.92, 0.72, wear) - grain * 0.4, 0.5, 1.0);
     float3 col = shade(alb, n, in.wp, rough, 0, ao, sh, u, skies);
     col = min(col, alb * (u.skyColor.rgb + u.sunColor.rgb) * 1.1);
+    return float4(applyFog(col, in.wp, u), 1);
+}
+
+// Sand beyond the modelled roadside, in the same color.
+fragment float4 sandFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]], depth2d<float> sm [[texture(0)]],
+                       texture2d_array<float> detail [[texture(3)]], texture2d_array<float> skies [[texture(4)]]) {
+    float2 p = float2(in.wp.x, -in.wp.z + u.params.x);
+    float3 t = detail.sample(tileSamp, p * 0.2, 8).rgb - 0.5;
+    float3 alb = float3(0.345, 0.276, 0.2) * sandPatch(in.wp.xz) * (1 + t.b);
+    float3 n = normalize(float3(t.x, 1, t.y));
+    float sh = shadowAt(in.wp, float3(0, 1, 0), u, sm);
+    float3 col = shade(alb, n, in.wp, 1.0, 0, 1, sh, u, skies);
     return float4(applyFog(col, in.wp, u), 1);
 }
 
@@ -650,6 +708,18 @@ fragment float4 spriteFS(SOut in [[stage_in]], constant Uniforms& u [[buffer(2)]
         float edge = max(falloff(0.17, 0.1, abs(r - 0.62)), falloff(0.27, 0.2, r)) * 0.8;
         float al = max(m, edge) * a;
         return float4(mix(float3(0.02), c, m) * al, al);
+    }
+    case 19: { // pool of liquid. uv.x = aspect, uv.y = flow, uv.z = seed
+        float2 e = 1 - abs(q);
+        float2 w = float2(q.x, q.y * in.uv.x) * 1.6;
+        float edge = min(e.x, e.y * in.uv.x);
+        float n = fbm(w + float2(in.uv.z, t * in.uv.y));
+        float n2 = vnoise(w * 2.5 + float2(t * 0.6, t * in.uv.y * 1.5));
+        float m = smoothstep(0.0, 0.25, edge + (n - 0.5) * 0.5 - 0.08);
+        float foam = falloff(0.3, 0.05, edge + (n - 0.5) * 0.4) + smoothstep(0.62, 0.75, n + n2 * 0.15) * 0.6;
+        float3 col = c * (0.55 + 0.7 * n) + (c + 0.5) * foam * 0.6;
+        float al = m * a;
+        return float4(col * al, al * 0.8);
     }
     case 13: { // light beam / pillar
         float g = saturate(1 - abs(q.x)); g *= g;

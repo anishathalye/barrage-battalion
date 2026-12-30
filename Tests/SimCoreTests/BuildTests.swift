@@ -20,8 +20,8 @@ final class BuildTests: XCTestCase {
 
     func testContentHasFullBuildSet() throws {
         let c = try content()
-        XCTAssertGreaterThanOrEqual(c.perkDefs.count, 12)
-        XCTAssertEqual(c.supportDefs.count, 2)
+        XCTAssertGreaterThanOrEqual(c.perkDefs.count, 40)
+        XCTAssertGreaterThanOrEqual(c.supportDefs.count, 6)
         XCTAssertNotNil(c.run)
         XCTAssertEqual(c.operations.count, 3)
     }
@@ -136,7 +136,7 @@ final class BuildTests: XCTestCase {
         bot.route = 1
         while sim.outcome == .running && sim.tick < 60 * 300 { bot.update(sim); sim.step() }
         XCTAssertTrue(sim.continuesRun)
-        XCTAssertFalse(sim.attachments.isEmpty); XCTAssertFalse(sim.perks.isEmpty); XCTAssertFalse(sim.supports.isEmpty)
+        XCTAssertFalse(sim.attachments.isEmpty); XCTAssertFalse(sim.perks.isEmpty)
         let next = try XCTUnwrap(sim.nextStage(seed: 3))
         XCTAssertEqual(next.stage.id, c.stages[first].route?.next?[1])
         XCTAssertEqual(next.count, sim.count)
@@ -152,9 +152,11 @@ final class BuildTests: XCTestCase {
         let c = try content()
         for i in runStages(c) {
             let s = c.stages[i]
-            XCTAssertGreaterThan(s.layoutCount, 4, s.id)
-            for l in [s.events] + (s.variants ?? []) {
+            for seed in UInt64(1)...12 {
+                let l = try XCTUnwrap(c.direct(stage: i, seed: seed), s.id)
                 XCTAssertEqual(l.filter { $0.kind == .boss }.count, 1, s.id)
+                XCTAssertGreaterThan(l.filter { $0.kind == .gates }.count, 3, s.id)
+                XCTAssertEqual(l.first { $0.kind == .boss }?.boss, c.intel(stage: i, seed: seed)?.boss.map { c.bosses[$0].id })
             }
         }
     }
@@ -166,17 +168,17 @@ final class BuildTests: XCTestCase {
         let guided = Simulation(content: c, stage: first, seed: guidedSeed)
         XCTAssertEqual(guided.layoutIndex, 0)
         XCTAssertEqual(guided.forkOptions(all), Array(all.prefix(2)))
-        var layouts = Set<Int>(), routes = Set<Int>()
+        var layouts = Set<Float>(), routes = Set<Int>()
         for seed in UInt64(2)..<60 {
             let sim = Simulation(content: c, stage: first, seed: seed)
-            layouts.insert(sim.layoutIndex)
+            layouts.insert(sim.stage.events.last!.at)
             let f = sim.forkOptions(all)
             XCTAssertEqual(f.count, 2)
             XCTAssertLessThan(c.stages[f[0]].route!.threat, 3)
             XCTAssertGreaterThanOrEqual(c.stages[f[1]].route!.threat, 3)
             routes.formUnion(f)
         }
-        XCTAssertEqual(layouts.count, c.stages[first].layoutCount)
+        XCTAssertGreaterThan(layouts.count, 10)
         XCTAssertEqual(routes, Set(all))
     }
 
@@ -188,7 +190,7 @@ final class BuildTests: XCTestCase {
         a.outcome = .won
         let x = try XCTUnwrap(a.nextStage(seed: 5)), y = try XCTUnwrap(a.nextStage(seed: 900))
         XCTAssertEqual(x.runSeed, 77)
-        XCTAssertEqual(x.layoutIndex, y.layoutIndex)
+        XCTAssertEqual(x.stage.events.map { $0.at }, y.stage.events.map { $0.at })
         x.spawnGates([GateDef(x: 0, width: 4, reward: RewardDef(perk: "*"))], z: 50, drift: 0)
         y.spawnGates([GateDef(x: 0, width: 4, reward: RewardDef(perk: "*"))], z: 50, drift: 0)
         XCTAssertEqual(x.gates.last?.reward, y.gates.last?.reward)
@@ -199,10 +201,10 @@ final class BuildTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(c.threatLevels.count, 10)
         let first = c.stageIndex(c.run!.start)!
         let hard = c.forRun(threat: c.threatLevels.count)
-        func horde(_ c: Content) -> Float { c.stages[first].events.first { $0.kind == .horde }!.hpScale! }
+        func horde(_ c: Content) -> Float { c.director!.chunks.first { $0.role == "F" }!.events.first { $0.kind == .horde }!.hpScale! }
         XCTAssertGreaterThan(horde(hard), horde(c))
         XCTAssertEqual(hard.stages[0].events.first { $0.kind == .horde }?.hpScale, c.stages[0].events.first { $0.kind == .horde }?.hpScale)
-        for e in hard.stages[first].events where e.kind == .gates { XCTAssertLessThanOrEqual(e.gates!.count, 2) }
+        for e in hard.direct(stage: first, seed: 3)! where e.kind == .gates { XCTAssertLessThanOrEqual(e.gates!.count, 2) }
         let a = Simulation(content: c, stage: first, seed: 3), b = Simulation(content: hard, stage: first, seed: 3)
         XCTAssertEqual(b.threatLevel, c.threatLevels.count)
         XCTAssertGreaterThan(b.threatScore, a.threatScore)
@@ -234,12 +236,12 @@ final class BuildTests: XCTestCase {
         let sim = try arena(100, perks: ["scavenger", "vengeance", "medic"])
         sim.spawnBarrel(x: 0, z: 15, hp: 10, style: .drum, radius: 1.1, reward: RewardDef(troops: 0), drift: 0)
         sim.damageBarrel(0, 100)
-        XCTAssertEqual(sim.count, 103)
+        XCTAssertEqual(sim.count, 102)
         let base = sim.buildDamage
         sim.removeSoldiers(50, cause: .horde)
         XCTAssertGreaterThan(sim.buildDamage, base)
         sim.spawn(StageEvent(kind: .boss, at: 40, boss: "foreman"))
         sim.killBoss()
-        XCTAssertEqual(sim.count, 73)
+        XCTAssertEqual(sim.count, 72)
     }
 }

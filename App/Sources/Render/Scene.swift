@@ -71,15 +71,21 @@ final class SceneRenderer {
     var exitRun: Float = 0
     var hintShown = false
     var soldierScale: Float = 1
+    var cueBudget = 0
+    var stompT: Float = 0
+    var twinFall: [Float] = [0, 0], twinRusher = -1
+    var desert = false
+    var squadTint = V3(1, 1, 1)
 
     let soldierMesh: [Mesh], soldierLOD: [Mesh]
-    let enemyMesh: [[Mesh]]
+    let enemyMesh: [[Mesh]], enemyLook: [UnitLook]
     let shamblerLOD: Mesh
-    let bossMesh: [Mesh]
+    let bossLook: [UnitLook]
+    let scenery: Scenery
     let rewardMesh: [String: Mesh]
     let drum, bomb, tire, post, rocket, bridge, tower, cables, cone, crate, sandbags, sign, ship, boat: Mesh
     let bldgs: [Mesh], hills: [Mesh]
-    let supportMesh: [Mesh]
+    let supportLook: [UnitLook]
     let cage, rwPerk, rwAttach, gantry, divider, shell, ice: Mesh?
     let clutter: [Mesh]
     let crowdScale: Float
@@ -91,15 +97,21 @@ final class SceneRenderer {
         self.sim = sim
         fx = Effects(r)
         let c = sim.content
-        soldierMesh = c.weapons.map { r.mesh("soldier_" + $0.id) }
-        soldierLOD = c.weapons.map { r.mesh("soldier_" + $0.id + "_lod") }
-        enemyMesh = c.enemies.map { e in
-            e.behavior == .shambler ? (0..<4).map { r.mesh("shambler\($0)") } : [r.mesh(e.id)]
+        scenery = Scenery(r)
+        let sl = c.weapons.map { SceneRenderer.resolve(r, $0.look, id: $0.id, rig: 1, prefix: "soldier_") }
+        soldierMesh = sl.map { $0.mesh }
+        soldierLOD = sl.map { $0.lod ?? $0.mesh }
+        let el = c.enemies.map { e in
+            SceneRenderer.resolve(r, e.look, id: e.behavior == .shambler ? "shambler0" : e.id, rig: e.behavior == .sprinter ? 3 : 2, scale: SceneRenderer.enemyScale(e))
+        }
+        enemyLook = el
+        enemyMesh = zip(c.enemies, el).map { e, l in
+            e.behavior == .shambler && e.look == nil ? (0..<4).map { r.mesh("shambler\($0)") } : [l.mesh]
         }
         shamblerLOD = r.mesh("shambler_lod")
-        bossMesh = c.bosses.map { r.mesh($0.id) }
+        bossLook = c.bosses.map { SceneRenderer.resolve(r, $0.look, id: $0.id, rig: $0.id == "foreman" ? 8 : 4, scale: $0.id == "wrecker" ? 1.12 : 1) }
         var rw: [String: Mesh] = ["troops": r.mesh("rw_troops"), "damage": r.mesh("rw_damage"), "fireRate": r.mesh("rw_firerate")]
-        for w in c.weapons { rw[w.id] = r.mesh("rw_" + w.id) }
+        for w in c.weapons { rw[w.id] = r.mesh("rw_" + (w.look?.mesh ?? w.id)) }
         rewardMesh = rw
         drum = r.mesh("drum"); bomb = r.mesh("drum_bomb"); tire = r.mesh("tire"); post = r.mesh("gatepost")
         rocket = r.mesh("rocket_proj"); bridge = r.mesh("bridge"); tower = r.mesh("tower"); cables = r.mesh("cables")
@@ -107,21 +119,30 @@ final class SceneRenderer {
         ship = r.mesh("ship"); boat = r.mesh("sailboat")
         bldgs = (0..<6).map { r.mesh("bldg\($0)") }
         hills = [r.mesh("hill0"), r.mesh("hill1")]
-        supportMesh = c.supportDefs.map { r.meshes[$0.slot == .front ? "tank" : "hero"] ?? r.mesh("soldier_" + c.weapons[0].id) }
+        supportLook = c.supportDefs.map { d in
+            let front = d.slot == .front
+            return d.look == nil ? SceneRenderer.resolve(r, nil, id: front ? "tank" : "hero", rig: front ? 7 : 1, scale: front ? SceneRenderer.tankScale : SceneRenderer.heroScale)
+                : SceneRenderer.resolve(r, d.look, id: d.id, rig: front ? 7 : 1)
+        }
         cage = r.meshes["cage"]; rwPerk = r.meshes["rw_perk"]; rwAttach = r.meshes["rw_attach"]
         gantry = r.meshes["gantry"]; divider = r.meshes["divider"]; shell = r.meshes["shell"]; ice = r.meshes["ice"]
         clutter = ["barrier", "pallet"].compactMap { r.meshes[$0] }
         // In a full squad, bodies stay well inside the formation spacing so each one reads on its own.
         let widest = soldierMesh.map { $0.size.x }.max() ?? 1
         crowdScale = min(1.0, c.rules.bodySpacing * 0.7 / max(0.1, widest))
-        r.loadIcons(c.attachmentDefs.map { $0.icon } + c.perkDefs.map { $0.icon } + c.supportDefs.map { $0.icon } + SceneRenderer.extraIcons)
+        r.loadIcons(c.attachmentDefs.map { $0.icon } + c.perkDefs.map { $0.icon } + c.supportDefs.map { $0.icon } + c.weapons.compactMap { $0.icon } + SceneRenderer.extraIcons)
         for m in bldgs + hills + [ship, boat, cables, tower] { m.castsShadow = false }
         reset(sim)
     }
 
     func reset(_ s: Simulation) {
         sim = s
-        look = Look.all[(s.stage.look ?? s.stageIndex) % Look.all.count]
+        desert = s.stage.region == "desert"
+        let looks = desert ? Look.desert : Look.all
+        look = looks[(s.stage.look ?? s.stageIndex) % looks.count]
+        stompT = 0; twinRusher = -1
+        twinFall = (0..<2).map { k in (s.boss?.twins.indices.contains(k) == true && s.boss!.twins[k].down) ? 1 : 0 }
+        squadTint = s.leader.map { $0.id == s.content.commanderDefs.first?.id ? V3(1, 1, 1) : V3(1, 1, 1) * 0.65 + v3($0.color) * 0.5 } ?? V3(1, 1, 1)
         bossDead = s.boss?.mode == .dead ? 10 : 0
         choiceK = 0; choiceLift = 0; turretYaw = 0; turretGoal = 0; recoil = 0; exitRun = 0; weakShown = s.boss?.weakX ?? 0
         refreshTracers()
@@ -138,7 +159,7 @@ final class SceneRenderer {
         if rw.attachment != nil { return rwAttach ?? rewardMesh["damage"] }
         if rw.perk != nil { return rwPerk ?? rewardMesh["fireRate"] }
         if let w = rw.weapon { return rewardMesh[w] }
-        if rw.troops != nil { return rewardMesh["troops"] }
+        if rw.troops != nil || rw.share != nil { return rewardMesh["troops"] }
         if rw.damage != nil { return rewardMesh["damage"] }
         if rw.fireRate != nil { return rewardMesh["fireRate"] }
         return nil
@@ -146,6 +167,7 @@ final class SceneRenderer {
 
     func rewardLabel(_ rw: RewardDef) -> String? {
         if let t = rw.troops { return "+\(t)" }
+        if let t = rw.share { return "+\(max(3, Int((Float(sim.count) * t).rounded())))" }
         if rw.damage != nil && rw.fireRate != nil { return "OVERDRIVE" }
         if let d = rw.damage { return "+\(Int((d * 100).rounded()))% DMG" }
         if let d = rw.fireRate { return "+\(Int((d * 100).rounded()))% RATE" }
@@ -156,17 +178,24 @@ final class SceneRenderer {
 
     func handle(_ events: [SimEvent]) {
         muzzleBudget = sim.soldiers.count > 12 ? 2 : 4
-        var hitBudget = 4, deathBudget = 6, boomBudget = 1, arcBudget = 2, reactBudget = 2
+        var hitBudget = 4, deathBudget = 6, boomBudget = 1, arcBudget = sim.weaponDef.kind == .arc ? 4 : 2, reactBudget = 2
+        cueBudget = 2
         for e in events {
             switch e {
             case let .shot(x, z, w):
                 guard muzzleBudget > 0 else { continue }
                 muzzleBudget -= 1
-                let kind = sim.content.weapons[w].kind
+                let wd = sim.content.weapons[w], kind = wd.kind
                 let tip = soldierMesh[w].tip * soldierScale
                 let p = W(x + tip.x, tip.y, z - 0.5 - tip.z)   // shots start 0.5 ahead of the soldier
-                fx.flash(p, tracers.isEmpty ? V3(2.4, 1.1, 0.25) : tracers[0], kind == .rocket ? 0.35 : 0.22)
-                if kind == .rocket { if fx.rng.f() < 0.3 { fx.smoke(p + V3(0, 0, 1.2), 1, c: V3(0.6, 0.6, 0.6), size: 0.3, life: 0.4, a: 0.25) } }
+                let heavy = wd.pellets != nil || wd.pierce != nil
+                if kind == .arc {
+                    fx.glow(p, tracers.isEmpty ? V3(0.6, 1.6, 3.2) : tracers[0], 0.6, 0.1)
+                    continue
+                }
+                fx.flash(p, tracers.isEmpty ? V3(2.4, 1.1, 0.25) : tracers[0], heavy ? 0.55 : (wd.lobbed ? 0.35 : 0.22))
+                if heavy && fx.rng.f() < 0.5 { fx.smoke(p, 1, c: V3(0.6, 0.6, 0.6), size: 0.3, life: 0.35, a: 0.25) }
+                if wd.lobbed { if fx.rng.f() < 0.3 { fx.smoke(p + V3(0, 0, 1.2), 1, c: V3(0.6, 0.6, 0.6), size: 0.3, life: 0.4, a: 0.25) } }
                 else if fx.rng.f() < 0.2 && fx.debris.count < 120 {
                     fx.debris.append(Debris(mesh: fx.casing, p: p + V3(0.1, 0, 0.6), v: V3(fx.rng.r(2, 4), fx.rng.r(3, 5), fx.rng.r(0, 2) - sim.speed * 0.5),
                                             axis: fx.rng.dir(), ang: 0, spin: 20, scale: 1.3, tint: V3(1, 1, 1), life: 0.6, rest: 0.03))
@@ -179,10 +208,15 @@ final class SceneRenderer {
                 let d = sim.content.enemies[def]
                 let ms = enemyMesh[def]
                 let m = ms[Int(phase * 10) % ms.count]
-                if deathBudget > 0 || d.behavior == .bloater {
+                if deathBudget > 0 || d.behavior == .bloater || d.special {
                     deathBudget -= 1
-                    fx.corpse(fx.corpses.count > 30 && d.behavior == .shambler ? shamblerLOD : m, W(x, 0, z), yaw: .pi, scale: enemyScale(d), force: max(1, force),
-                              tint: V3(1, 1, 1), back: -1)
+                    let l = enemyLook[def]
+                    fx.corpse(fx.corpses.count > 30 && d.behavior == .shambler ? shamblerLOD : m, W(x, 0, z), yaw: .pi, scale: l.scale, force: max(1, force),
+                              tint: V3(1, 1, 1), back: -1, hide: d.behavior == .riot ? 128 : 0)
+                    if d.special {
+                        fx.glow(W(x, 1.2, z), foeColor(d.behavior) * 2.5, 1.6, 0.25)
+                        fx.ring(W(x, 0.1, z), foeColor(d.behavior) * 2.5, 0.4, 2.5, 0.35)
+                    }
                     if deathBudget % 3 == 0 { fx.smoke(W(x, 0.7, z), 1, c: V3(0.5, 0.4, 0.35), size: 0.5, life: 0.4, a: 0.35) }
                     if deathBudget % 2 == 0 { fx.glow(W(x, 0.9, z), V3(1.5, 0.6, 0.2), 0.6, 0.1) }
                 }
@@ -205,7 +239,7 @@ final class SceneRenderer {
                 fx.sparks(p, 12, SceneRenderer.gold * 4, speed: 9, life: 0.5)
                 if let m = reward(b.reward) { flying.append(FlyingReward(mesh: m, from: p, t: 0, tint: BuildItem(sim.content, b.reward)?.tint ?? V3(1, 1, 1))) }
                 if let l = rewardLabel(b.reward) {
-                    if b.reward.troops != nil { fx.callout(l, .gain, SceneRenderer.lime * 1.6, h: 0.12, life: 0.9) }
+                    if b.reward.troops != nil || b.reward.share != nil { fx.callout(l, .gain, SceneRenderer.lime * 1.6, h: 0.12, life: 0.9) }
                     else { fx.callout(l, .banner, SceneRenderer.lime * 1.6, life: 1.3) }
                 }
                 if b.reward.weapon != nil { slowmo = max(slowmo, 0.15) }
@@ -232,14 +266,14 @@ final class SceneRenderer {
                 if delta != 0 { fx.callout(delta >= 0 ? "+\(delta)" : "\(delta)", .gain, (delta >= 0 ? SceneRenderer.blue * 1.3 + 0.25 : SceneRenderer.red * 1.3 + 0.05), h: 0.13, life: 0.9) }
                 if delta < 0 { hurt = 0.6; fx.shake = 0.4 }
             case let .soldierLost(x, z, cause):
-                if cause == .sacrifice {
+                if cause == .sacrifice || cause == .toll {
                     if fx.rng.f() < 0.4 { fx.glow(W(x, 0.8, z), SceneRenderer.pact * 3, 0.8, 0.4) }
                     break
                 }
                 lossAccum += 1
                 hurt = min(0.6, hurt + 0.08)
                 if cause != .gate && (lossAccum < 4 || fx.rng.f() < 0.3) {
-                    fx.corpse(soldierLOD[sim.weapon], W(x, 0, z), yaw: 0, scale: soldierScale, force: cause == .slam || cause == .strike ? 7 : 2, tint: V3(1, 1, 1), back: 1)
+                    fx.corpse(soldierLOD[sim.weapon], W(x, 0, z), yaw: 0, scale: soldierScale, force: cause == .slam || cause == .strike || cause == .charge ? 7 : 2, tint: squadTint, back: 1)
                 }
             case let .squadGrew(n):
                 countPop = 1
@@ -249,6 +283,7 @@ final class SceneRenderer {
                                     life: 0.6, max: 0.6, s0: 0.25, s1: 0.05, c: SceneRenderer.blue * 5, a: 1, shape: .glow, drag: 1))
                 }
             case let .weaponChanged(w, lvl):
+                refreshTracers()
                 let name = sim.content.weapons[w].name.uppercased()
                 fx.callout(lvl > 1 ? "\(name) LV\(lvl)" : name, .banner, SceneRenderer.gold * 1.6, life: 1.6)
                 fx.ring(W(sim.squadX, 0.1, sim.squadZ), SceneRenderer.gold * 3, 0.5, sim.halfWidth + 3.5, 0.6, w: 0.2)
@@ -276,7 +311,7 @@ final class SceneRenderer {
                 fx.ring(W(x, 0.1, sim.squadZ), V3(3, 1.5, 0.8), 1, hw * 2.5, 0.4)
             case let .armBroken(x, z):
                 fx.explosion(W(x, 3, z), r: 4, big: true)
-                fx.chunks(W(x, 4, z), 24, rgb(0xD9A21B), mesh: fx.shard, speed: 12, scale: 1.8)
+                fx.chunks(W(x, 4, z), 24, sim.boss.flatMap { sim.content.bosses[$0.def].look } != nil ? V3(0.4, 0.4, 0.42) : rgb(0xD9A21B), mesh: fx.shard, speed: 12, scale: 1.8)
                 let arm = sim.boss.flatMap { sim.content.bosses[$0.def].armName } ?? "ARM"
                 fx.callout("\(arm.uppercased()) DESTROYED!", .banner, SceneRenderer.gold * 1.6, h: 0.13, life: 1.8)
                 slowmo = 0.6; flashAmt = 0.15; roarT = 1.5
@@ -296,7 +331,8 @@ final class SceneRenderer {
             case let .arc(x0, z0, x1, z1):
                 guard arcBudget > 0 else { continue }
                 arcBudget -= 1
-                fx.bolt(W(x0, 1.1, z0), W(x1, 1.0, z1), SceneRenderer.volt * 3)
+                if sim.weaponDef.kind == .arc { fx.bolt(W(x0, 1.1, z0), W(x1, 1.0, z1), tracers.first ?? V3(0.7, 1.8, 3.6), w: 0.6) }
+                else { fx.bolt(W(x0, 1.1, z0), W(x1, 1.0, z1), SceneRenderer.volt * 3) }
             case let .supportShot(def, x, z):
                 supportShotFX(def, x, z)
             case let .armorHit(x, z):
@@ -322,6 +358,10 @@ final class SceneRenderer {
                 fx.ring(W(sim.squadX, 0.1, sim.squadZ), c * 3, 1, 7, 0.7)
                 fx.sparks(W(sim.squadX, 2, sim.squadZ), 30, c * 5, speed: 10, life: 0.7)
                 flashAmt = 0.12
+            case let .cue(c, x, z):
+                cueFX(c, x, z)
+            case let .prototype(w):
+                protoFX(w)
             case .won, .lost:
                 endTime = 0
             }
@@ -346,6 +386,10 @@ final class SceneRenderer {
             fx.chunks(p + V3(0, 0.5, 0), 22, V3(0.25, 0.27, 0.3), mesh: fx.shard, speed: 10, scale: 1.8)
             fx.sparks(p, 24, V3(5, 3, 1), speed: 13, life: 0.5)
             fx.smoke(p, 6, c: V3(0.5, 0.48, 0.45), size: 1.4, life: 1, a: 0.5, spread: 3)
+        case .barricade:
+            for _ in 0..<3 { fx.chunks(p + V3(fx.rng.r(-b.radius, b.radius), 0, 0), 8, V3(0.45, 0.42, 0.38), speed: 8, scale: 2) }
+            fx.chunks(p, 8, rgb(0x8A6440), mesh: fx.shard, speed: 9, scale: 1.6)
+            fx.smoke(p, 8, c: V3(0.55, 0.5, 0.45), size: 1.4, life: 1, a: 0.55, spread: 4)
         case .bomb:
             fx.chunks(p, 10, rgb(0x8A6A1E), mesh: fx.shard, speed: 10, scale: 1.2)
         }
@@ -367,10 +411,41 @@ final class SceneRenderer {
         }
         let z = zoom
         // While choice cards fill the bottom of the screen, the squad rides higher in frame.
-        // A steep view keeps ranks of soldiers apart; boss fights tilt up to show the boss.
-        let h = 15.5 + z * 2.5 + choiceLift * 2.5
-        let back = 11 + z * 2 + bossK * 1.5 + choiceLift * 5
-        return (W(x, h, sim.squadZ - back), W(x * 0.8, 0, sim.squadZ + 8 + z + bossK * 3 - choiceLift * 5))
+        var h = 15.5 + z * 2.5 + choiceLift * 2.5
+        var back = 11 + z * 2 + bossK * 1.5 + choiceLift * 5
+        var ahead = 8 + z + bossK * 3 - choiceLift * 5
+        // Orbit around the squad, holding its place and size on screen, until the horizon meets the top of the
+        // frame. A steeper view hides the region; a flatter one stacks the crowd into a band. Boss fights
+        // already look higher, and choice cards want the steep view back.
+        let tilt = SceneRenderer.camTilt * (.pi / 180) * (1 - bossK * 0.6) * (1 - choiceLift)
+        if tilt != 0 {
+            let pitch = atan2(h, back + ahead), down = atan2(h, back)
+            let len = (h * h + back * back).squareRoot()
+            h = len * sin(down - tilt); back = len * cos(down - tilt)
+            ahead = h / tan(pitch - tilt) - back
+        }
+        return (W(x, h, sim.squadZ - back), W(x * 0.8, 0, sim.squadZ + ahead))
+    }
+    /// Degrees the camera is lowered from its steep base view.
+    static let camTilt: Float = 9
+
+    /// Far labels fade out before they reach the HUD along the top of the screen.
+    func fadeFarLabels() {
+        let f = r.frame
+        let k = (1 - choiceLift) * (1 - bossK)
+        guard k > 0, !menuMode else { return }
+        for i in f.text.indices {
+            let p = V3(f.text[i].pos.x, f.text[i].pos.y, f.text[i].pos.z)
+            let far = sat((-p.z - sim.squadZ - 22) / 10) * k
+            guard far > 0 else { continue }
+            f.text[i].col.w *= 1 - far * sat((f.ndc(p).y - 0.5) / 0.12)
+        }
+    }
+
+    /// Things that appear far up the road rise into view.
+    func rise(_ born: Int, _ d: Float) -> Float {
+        guard d > 30, born > 0 else { return 1 }
+        return max(0.01, easeOut(Float(sim.tick - born) * sim.dt / 0.7))
     }
 
     func update(_ dt: Float, realDt: Float) {
@@ -380,6 +455,7 @@ final class SceneRenderer {
         countPop = damp(countPop, 0, 8, realDt)
         slowmo = max(0, slowmo - realDt)
         roarT = max(0, roarT - dt)
+        stompT = max(0, stompT - dt * 2.5)
         if sim.outcome != .running { endTime += dt }
         if sim.boss?.mode == .dead { bossDead += dt }
         if sim.continuesRun { exitRun += dt * sim.speed; runPhase += dt * 13 }
@@ -416,9 +492,9 @@ final class SceneRenderer {
             var target = V3(0, 0, roarT > 0 ? 1 : 0)
             if b.mode == .windup, let at = b.current {
                 let t = Float(sim.tick - b.modeStart) / Float(max(1, b.modeEnd - b.modeStart))
-                if at.kind == .slam || at.kind == .sweep { target.x = sat(t * 1.6) } else { target.z = 1 }
+                if at.kind == .slam || at.kind == .sweep || at.kind == .flood { target.x = sat(t * 1.6) } else { target.z = 1 }
             }
-            if b.mode == .recover && sim.tick - b.modeStart < 20, let at = b.current, at.kind == .slam || at.kind == .sweep { target.y = 1 }
+            if b.mode == .recover && sim.tick - b.modeStart < 20, let at = b.current, at.kind == .slam || at.kind == .sweep || at.kind == .flood || at.kind == .rush { target.y = 1 }
             bossPose.x = damp(bossPose.x, target.x, target.x > bossPose.x ? 8 : 25, dt)
             bossPose.y = damp(bossPose.y, target.y, target.y > bossPose.y ? 30 : 5, dt)
             bossPose.z = damp(bossPose.z, target.z, 6, dt)
@@ -455,13 +531,16 @@ final class SceneRenderer {
         u.env = V4(Float(look.photo), r.textures.sunAzimuth[look.photo] - ahead, look.chroma, look.contrast)
         u.envTint = V4(look.gain, 0)
         f.u = u
-        f.road = V4(-5.6, 5.6, -(sim.squadZ - 30), -(sim.squadZ + 600))
+        f.road = V4(-5.6, 5.6, -(sim.squadZ - 30), -(sim.squadZ + (desert ? 1400 : 440)))
         f.water = V4(-1500, 1500, -(sim.squadZ - 200), -(sim.squadZ + 1500))
         f.post = V4(look.exposure, 0.12, hurt * 0.4, flashAmt)
 
+        f.desert = desert
         drawWorld()
+        drawObstacles()
         drawEnemies()
         drawObjects()
+        fadeFarLabels()
         drawBoss()
         drawStrikes()
         drawProjectiles()
@@ -471,9 +550,10 @@ final class SceneRenderer {
     }
 
     func drawWorld() {
+        if desert { drawDesert(); return }
         let z0 = sim.squadZ
         let seg = Int(floor((z0 - 40) / 20))
-        for i in seg..<(seg + 16) {
+        for i in seg..<(seg + 24) {
             let z = Float(i) * 20
             bridge.batch.append(Instance(W(0, 0, z)))
             guard i < seg + 9 else { continue }
@@ -547,6 +627,7 @@ final class SceneRenderer {
         let strafe = abs(sim.squadVX) > 1.5
         let cheer = sim.outcome == .won && !sim.continuesRun
         let boosted = sim.tick < sim.boostUntil
+        let body = squadTint * (protoColor(sim.weaponDef).map { V3(1, 1, 1) * 0.8 + normalize($0) * 0.45 } ?? V3(1, 1, 1))
         for s in sim.soldiers {
             let age = Float(sim.tick - s.born) * sim.dt
             if age < 0 { continue }
@@ -561,7 +642,7 @@ final class SceneRenderer {
                 i.anim = V4((moving ? runPhase : time * 12) + ph, amp, 1, s.fire > 0 ? 1 : 0)
             }
             let tv = 0.92 + hash1(s.id) * 0.16
-            i.tint = V4(tv, tv, tv, age < 0.3 ? (0.3 - age) * 2 : 0)
+            i.tint = V4(body * tv, age < 0.3 ? (0.3 - age) * 2 : 0)
             i.ext = V4(boosted ? 1.2 : 0.4, 0, turn * 0.3, 0)
             mesh.batch.append(i)
             shadow(s.x, s.z + exitRun, 0.5 * scale, 0.65)
@@ -569,10 +650,10 @@ final class SceneRenderer {
         drawSupports()
         let c = W(sim.squadX, 0.04, sim.squadZ)
         let rad = max(sim.halfWidth, sim.halfDepth) + 0.6
-        f.decals.append(Frame.ground(c + V3(0, 0, -exitRun), sim.halfWidth + 0.7, sim.halfDepth + 0.7, (boosted ? SceneRenderer.gold : SceneRenderer.blue) * 1.2, menuMode ? 0.3 : 0.5, .marker, uv: V4(0.08 * 2 / max(1.5, rad) + 0.03, 0.05, 0, 0)))
+        f.decals.append(Frame.ground(c + V3(0, 0, -exitRun), sim.halfWidth + 0.7, sim.halfDepth + 0.7, (boosted ? SceneRenderer.gold : squadColor) * 1.2, menuMode ? 0.3 : 0.5 + sim.stanceCharge * 0.4, .marker, uv: V4(0.08 * 2 / max(1.5, rad) + 0.03, 0.05, 0, 0)))
         if !menuMode {
             // The count sits on the open road behind the squad, above whatever fills the bottom of the screen.
-            let s = "\(sim.count)", base: Float = 0.15
+            let s = "\(sim.headcount)", base: Float = 0.15
             var rear: Float = 0
             for b in sim.soldiers { rear = min(rear, b.slotZ) }
             var c = f.ndc(W(sim.squadX, 0, sim.squadZ + exitRun + rear - 0.5))
@@ -585,6 +666,12 @@ final class SceneRenderer {
             else { fx.bannerY = min(0.5, f.ndc(W(sim.squadX, 2, sim.squadZ + sim.halfDepth + (sim.supports.isEmpty ? 2 : 5))).y) }
             let (p, width) = f.screenPoint(c)
             r.font.draw(s, at: p, h: (base + countPop * 0.025) * width, color: V3(1, 1, 1), into: &f.text)
+            if sim.veterancy > 1.01 {
+                let v = String(format: "×%.1f", sim.veterancy), vh: Float = 0.08
+                let side: Float = c.x + fx.countHalfWidth + 0.25 > 0.96 ? -1 : 1
+                let (q, _) = f.screenPoint(c + V2(side * (fx.countHalfWidth + r.font.width(v, vh) + 0.03), 0))
+                r.font.draw(v, at: q, h: vh * width, color: SceneRenderer.gold * 1.5, into: &f.text)
+            }
         }
     }
 
@@ -593,17 +680,21 @@ final class SceneRenderer {
         self.r.frame.decals.append(Frame.ground(W(x, 0.03, z), r, r, V3(0, 0, 0), a, .blob))
     }
 
-    func enemyScale(_ d: EnemyDef) -> Float { d.scale * (d.behavior == .bloater ? 0.95 : 1.1) }
+    static func enemyScale(_ d: EnemyDef) -> Float { d.scale * (d.behavior == .bloater ? 0.95 : 1.1) }
 
     func drawEnemies() {
         let many = sim.enemies.count > 160
         let lodAt: Float = many ? (sim.enemies.count > 500 ? 16 : 22) : 45
-        // Only the nearest few bloaters carry a health number.
-        var labelled: [(Float, Int)] = []
-        for e in sim.enemies where sim.content.enemies[e.def].behavior == .bloater && e.z - sim.squadZ < 32 {
-            labelled.append((e.z - sim.squadZ + abs(e.x - sim.squadX) * 2, e.id))
+        // Only the nearest few tough enemies carry a health number, spaced so the numbers stay apart.
+        var labelled: [(Float, Int, Float, Float)] = []
+        for e in sim.enemies where e.z - sim.squadZ < 32 && (e.mutation != nil || sim.content.enemies[e.def].behavior == .bloater || sim.content.enemies[e.def].special) {
+            labelled.append((e.z - sim.squadZ + abs(e.x - sim.squadX) * 2, e.id, e.x, e.z))
         }
-        let shown = labelled.sorted { $0.0 < $1.0 }.prefix(3).map { $0.1 }
+        var picked: [(Float, Int, Float, Float)] = []
+        for l in labelled.sorted(by: { $0.0 < $1.0 }) where picked.count < 3 {
+            if !picked.contains(where: { abs($0.2 - l.2) < 3.2 && abs($0.3 - l.3) < 5 }) { picked.append(l) }
+        }
+        let shown = picked.map { $0.1 }
         var statusBudget = 24
         let hull = sim.supports.first { sim.content.supportDefs[$0.def].slot == .front }
         for e in sim.enemies {
@@ -612,12 +703,15 @@ final class SceneRenderer {
             let def = sim.content.enemies[e.def]
             let ms = enemyMesh[e.def]
             var m = ms[Int(e.phase * 10) % ms.count]
-            if def.behavior == .shambler && d > lodAt { m = shamblerLOD }
+            let ul = enemyLook[e.def]
+            if def.behavior == .shambler && d > lodAt && e.mutation == nil { m = shamblerLOD }
+            else if def.special && d > (many ? 25 : 40), let l = ul.lod { m = l }
             let hit = sat(1 - Float(sim.tick - e.lastHit) / 6)
             let j1 = hash1(e.id) - 0.5, j2 = hash1(e.id + 101) - 0.5, j3 = hash1(e.id + 202) - 0.5
-            let small = def.behavior != .bloater
+            let notable = def.special || e.mutation != nil
+            let small = def.behavior != .bloater && !notable
             let yaw = Float.pi + max(-0.6, min(0.6, (e.x - sim.squadX) * 0.06)) * (d < 20 ? 1 : 0) + (small ? j3 * 0.7 : 0)
-            let sc = enemyScale(def) * (small ? 1 + j1 * 0.3 : 1) * sat((d + sim.halfDepth + 3) / 2)
+            let sc = ul.scale * (small ? 1 + j1 * 0.3 : (e.mutation != nil ? 1.45 : 1)) * sat((d + sim.halfDepth + 3) / 2) * sat((80 - d) / 10)
             if sc <= 0.01 { continue }
             // Cosmetic scatter loosens the look of the crowd without touching the simulation.
             let jit: Float = small ? 0.5 * sat(d / 6) : 0
@@ -633,11 +727,14 @@ final class SceneRenderer {
                 ez = e.z
             }
             var i = Instance(W(ex, 0, ez), yaw: yaw, s: sc)
-            let rate: Float = def.behavior == .sprinter ? 16 : (def.behavior == .bloater ? 5 : 7)
-            i.anim = V4(time * rate * (e.active ? (e.chill > 0 ? 0.5 : 1) : 0.3) + e.phase * 3, e.active ? 1 : 0.3, def.behavior == .sprinter ? 3 : 2, hit)
-            let tv = 0.85 + hash1(e.id + 9) * 0.3
-            i.tint = V4(tv, tv * (1 + j2 * 0.3), tv, hit * 0.28)
+            let rate: Float = ul.rig == 3 ? 16 : (def.behavior == .bloater ? 5 : 7)
+            let still = e.stun > 0 || (def.behavior == .spitter && e.mode == 1) || (def.behavior == .saboteur && e.mode == 2)
+            i.anim = V4(time * rate * (e.active ? (e.chill > 0 || e.pinned > 0 ? 0.5 : (e.hasted ? 1.6 : 1)) : 0.3) + e.phase * 3, e.active && !still ? 1 : 0.3, ul.rig, e.stun > 0 ? 0.8 : hit)
+            let tv = def.special ? 1.05 : 0.85 + hash1(e.id + 9) * 0.3
+            i.tint = V4(V3(tv, def.special ? tv : tv * (1 + j2 * 0.3), tv), hit * 0.28)
             i.ext = V4(0.45, 0, 0, 0)
+            if e.hasted { i.tint = V4(V3(1.4, 1.15, 0.7), hit * 0.28); i.ext.x = 0.8 }
+            if e.stun > 0 { i.tint = V4(0.8, 0.8, 0.9, 0) }
             if e.burn > 0 || e.chill > 0 || e.shock > 0 {
                 var t = V3(tv, tv, tv)
                 if e.chill > 0 { t = V3(0.55, 1.1, 2.2) }
@@ -656,12 +753,21 @@ final class SceneRenderer {
                     }
                 }
             }
+            if notable {
+                if def.special { drawSpecial(e, def, ul, &i, x: ex, z: ez, yaw: yaw, sc: sc, d: d) }
+                if let mu = e.mutation { drawMutation(mu, &i, host: ul.mesh, x: ex, z: ez, d: d) }
+                if !menuMode && shown.contains(e.id) {
+                    let p = W(ex, ul.mesh.size.y * sc + 0.7, ez)
+                    let c = e.shield > 0 ? V3(0.6, 0.8, 1) : (e.mutation != nil ? SceneRenderer.gold * 1.4 : foeColor(def.behavior) * 0.6 + 0.4)
+                    r.font.draw(hpText(e.shield > 0 ? e.shield : e.hp), at: p, h: 1.0, color: c, into: &r.frame.text)
+                }
+            }
             m.batch.append(i)
             if d < 45 { shadow(ex, ez, def.radius * 1.9 * min(1, sc), 0.5) }
             if def.behavior == .bloater {
                 r.frame.add.append(Frame.bill(W(e.x, 1.4, e.z), 2 + sin(time * 8) * 0.2, V3(1.4, 0.5, 0.1), 0.35, .glow))
-                if !menuMode && shown.contains(e.id) {
-                    r.font.draw("\(Int(ceil(e.hp)))", at: W(e.x, 3.2, e.z), h: 1.1, color: V3(1, 0.75, 0.3), into: &r.frame.text)
+                if !menuMode && !notable && shown.contains(e.id) {
+                    r.font.draw(hpText(e.hp), at: W(e.x, 3.2, e.z), h: 1.1, color: V3(1, 0.75, 0.3), into: &r.frame.text)
                 }
             }
         }
@@ -685,8 +791,8 @@ final class SceneRenderer {
             let d = g.z - sim.squadZ
             if d > 85 { continue }
             if g.isSpecial { drawChoiceGate(g, d); continue }
-            let c = g.isGood ? SceneRenderer.blue : SceneRenderer.red
-            let appear = g.drift > 0 ? easeOutBack(Float(sim.tick - g.born) * sim.dt / 0.4) : 1
+            let c = tacticGateColor(g)
+            let appear = g.drift > 0 ? easeOutBack(Float(sim.tick - g.born) * sim.dt / 0.4) : rise(g.born, d)
             let fade: Float = g.used ? sat(1 + d / 4) : 1
             if fade <= 0 { continue }
             let hw = g.width / 2 - 0.15
@@ -700,9 +806,10 @@ final class SceneRenderer {
             if !g.used {
                 let hit = sat(1 - Float(sim.tick - g.lastHit) / 5)
                 if g.id == chosenGate { laneGuide(g, c) }
+                drawGateMark(g)
                 f.alpha.append(Frame.card(W(g.x, hh + 0.15, g.z), hw, hh, c * 1.3, 0.95, .gate,
                                           uv: V4(hw / max(0.1, hh), g.isGood ? 0 : 1, g.shootable ? 1 : 0, hit * 0.25 + punch * 0.15)))
-                f.decals.append(Frame.ground(W(g.x, 0.05, g.z - 0.8), hw, 1.4, c * 1.5, 0.5, .glow))
+                f.decals.append(Frame.ground(W(g.x, 0.05, g.z - 0.8), hw, 1.4, c * 1.5, 0.5 * sat(appear), .glow))
                 f.add.append(Frame.card(W(g.x, hh * 2 + 0.15, g.z), hw, 0.06, c * 3, 1, .rect, uv: V4(1, 0, 0, 0)))
                 if !menuMode && d < 60 {
                     let label = gateLabel(g)
@@ -718,7 +825,7 @@ final class SceneRenderer {
             }
         }
 
-        for b in sim.barrels where b.group != 0 && b.z - sim.squadZ < 70 {
+        for b in sim.barrels where b.group != 0 && b.z - sim.squadZ < 70 && sim.leader?.unlinked != true {
             guard let o = sim.barrels.first(where: { $0.group == b.group && $0.id > b.id }) else { continue }
             let mid = (b.x + o.x) / 2, gap = abs(b.x - o.x) / 2
             f.decals.append(Frame.ground(W(mid, 0.06, b.z), gap, 0.3, SceneRenderer.gold * 2, 0.9, .tether, uv: V4(gap * 3, 0, 0, 0)))
@@ -732,10 +839,10 @@ final class SceneRenderer {
         for b in sim.barrels.sorted(by: { $0.z > $1.z }) {
             let d = b.z - sim.squadZ
             if d > 85 { continue }
-            shadow(b.x, b.z, b.radius * 1.6, 0.55)
             let hit = sat(1 - Float(sim.tick - b.lastHit) / 5)
             let dmg = 1 - b.hp / b.maxHP
-            let appear = b.drift > 0 ? easeOutBack(Float(sim.tick - b.born) * sim.dt / 0.4) : 1
+            let appear = b.drift > 0 ? easeOutBack(Float(sim.tick - b.born) * sim.dt / 0.4) : rise(b.born, d)
+            shadow(b.x, b.z, b.radius * 1.6 * appear, 0.55)
             let wob = sin(time * 60) * 0.05 * hit
             let sq = 1 + hit * 0.06
             let s = b.radius * appear
@@ -760,34 +867,45 @@ final class SceneRenderer {
                 }
                 top = Float(left) * 0.52 * s
             case .cage:
-                top = drawCage(b, d: d, x: b.x + wob, hit: hit)
+                top = drawCage(b, d: d, x: b.x + wob, hit: hit, appear: appear)
+            case .barricade:
+                top = drawBarricade(b, x: b.x + wob, hit: hit, appear: appear)
             }
             if let m = reward(b.reward) {
                 let item = BuildItem(sim.content, b.reward)
                 let isW = b.reward.weapon != nil || item != nil
+                let wi = sim.isRun ? b.reward.weapon.flatMap { sim.content.weaponIndex($0) } : nil
                 let c = item?.tint ?? (isW ? SceneRenderer.gold : SceneRenderer.lime)
-                let y = max(top, 1.4) + (isW ? 1.1 : 0.85) + sin(time * 3 + Float(b.id)) * 0.12
+                let y = max(top, 1.4 * appear) + (isW ? 1.1 : 0.85) * appear + sin(time * 3 + Float(b.id)) * 0.12
                 let p = W(b.x, y, b.z)
                 let q = simd_quatf(angle: sin(time * 1.8 + Float(b.id)) * 0.7, axis: V3(0, 1, 0)) * simd_quatf(angle: 0.35, axis: V3(1, 0, 0))
-                let rs: Float = (isW ? 1.3 : 0.85) * appear
+                let rs: Float = (isW ? 1.3 * (b.reward.weapon != nil ? min(1, 2.05 / max(1, m.size.x)) : 1) : 0.85) * appear
                 var i = Instance(p, rot: q, scale: V3(rs, rs, rs))
                 i.ext.x = 1.0
                 if let it = item { i.tint = V4(it.tint, 0) }
                 m.batch.append(i)
-                f.add.append(Frame.bill(p + V3(0, 0, -0.7), isW ? 2.0 : 1.2, c * 1.3, isW ? 0.7 : 0.45, .glow))
-                f.decals.append(Frame.ground(W(b.x, 0.05, b.z), b.radius + 0.6, b.radius + 0.6, c * 1.4, 0.7, .marker, uv: V4(0.1, 0.4, 10, 0)))
-                f.add.append(Frame.card(W(b.x, top + 0.8, b.z), 0.8, 0.9, c, 0.4, .beam))
+                f.add.append(Frame.bill(p + V3(0, 0, -0.7), (isW ? 2.0 : 1.2) * appear, c * 1.3, isW ? 0.7 : 0.45, .glow))
+                f.decals.append(Frame.ground(W(b.x, 0.05, b.z), b.radius + 0.6, b.radius + 0.6, c * 1.4, 0.7 * sat(appear), .marker, uv: V4(0.1, 0.4, 10, 0)))
+                f.add.append(Frame.card(W(b.x, top + 0.8, b.z), 0.8, 0.9, c, 0.4 * sat(appear), .beam))
                 if !menuMode, let it = item, d < 36 {
                     r.font.draw(it.name.uppercased(), at: p + V3(0, 1.5, 0), h: 0.9, color: it.tint * 0.6 + 0.4, alpha: sat((36 - d) / 8), into: &f.text)
                 }
+                if !menuMode, let wi = wi, d < 36 {
+                    let al = sat((36 - d) / 8)
+                    let name = sim.content.weapons[wi].name.uppercased()
+                    r.font.draw(name, at: p + V3(0, 1.5, 0), h: min(0.9, 5 / max(1, r.font.width(name, 1))), color: SceneRenderer.gold * 0.6 + 0.4, alpha: al, into: &f.text)
+                    if let pr = sim.protoProgress(b.reward) {
+                        r.font.draw(pr.parts == 3 ? "PROTOTYPE!" : "PROTO 2/3", at: p + V3(0, 2.4, 0), h: 0.7, color: SceneRenderer.amp * 1.3, alpha: al, into: &f.text)
+                    }
+                }
                 if !menuMode, let l = rewardLabel(b.reward), d < 36 {
-                    r.font.draw(l, at: p + V3(0, 1.25, 0), h: b.reward.troops != nil ? 1.3 : 0.95, color: V3(0.75, 1, 0.55), alpha: sat((36 - d) / 8), into: &f.text)
+                    r.font.draw(l, at: p + V3(0, 1.25, 0), h: b.reward.troops != nil || b.reward.share != nil ? 1.3 : 0.95, color: V3(0.75, 1, 0.55), alpha: sat((36 - d) / 8), into: &f.text)
                 }
             }
             if !menuMode && d < 45 && d > -1 {
-                let l = "\(Int(ceil(b.hp)))"
+                let l = hpText(b.hp)
                 let h = min(1.5, (b.radius * 2 + 0.5) / max(0.5, r.font.width(l, 1)))
-                r.font.draw(l, at: W(b.x, b.style == .cage ? 0.5 : 1.15, b.z - b.radius - 0.1), h: h + hit * 0.1,
+                r.font.draw(l, at: W(b.x, b.style == .cage ? 0.5 : (b.style == .barricade ? 0.9 : 1.15), b.z - (b.style == .barricade ? 1.1 : b.radius + 0.1)), h: h + hit * 0.1,
                             color: b.style == .tires ? V3(1, 0.8, 0.35) : V3(1, 1, 1), alpha: sat((45 - d) / 10) * sat(d + 1), into: &f.text)
             }
         }
@@ -809,8 +927,22 @@ final class SceneRenderer {
         guard let b = sim.boss else { return }
         let def = sim.content.bosses[b.def]
         let f = r.frame
-        let sc: Float = def.id == "wrecker" ? 1.12 : 1.0
-        let height = def.height ?? 8.2
+        for h in sim.hazards where h.z == nil && h.kind != .flood {
+            let far = h.kind == .rush ? max(b.z, b.rushFrom) : b.z
+            let len = (far - sim.squadZ) / 2 + 4
+            let c = W(h.x, 0.06, sim.squadZ + len - 5)
+            if h.done {
+                let t = Float(sim.tick - h.hitAt) / 30
+                f.decals.append(Frame.ground(c, h.halfWidth, len, V3(3, 1.2, 0.4), (1 - t) * 0.8, .rect, uv: V4(1, 0, 0, 0)))
+            } else {
+                let t = Float(sim.tick - h.start) / Float(max(1, h.hitAt - h.start))
+                f.decals.append(Frame.ground(c, h.halfWidth, len, SceneRenderer.red * 1.6, 1, .hazard, uv: V4(t, len / h.halfWidth, 0, 0)))
+            }
+        }
+        if b.twins.count == 2 { drawTwins(b, def); return }
+        let ul = bossLook[b.def]
+        let sc = ul.scale
+        let height = (def.height ?? 8.2) + (def.look != nil ? 0.4 : 0)
         var i: Instance
         if b.mode == .dead {
             let t = bossDead
@@ -820,11 +952,11 @@ final class SceneRenderer {
             let sinkAt: Float = sim.exiting ? 1.6 : 3
             i = Instance(W(b.x, -max(0, t - sinkAt) * (sim.exiting ? 3 : 2), b.z), rot: q, scale: V3(sc, sc, sc))
             i.anim = V4(time * 10, 1, 5, 1 - fall * 0.5)
-            i.tint.w = max(0, 1 - t * 3)
+            i.tint = V4(1, 1, 1, max(0, 1 - t * 3))
         } else {
             i = Instance(W(b.x, 0, b.z), yaw: .pi, s: sc)
             let walking: Float = (b.mode == .idle || b.mode == .recover) ? 1 : 0.15
-            i.anim = V4(bossWalk, walking, def.id == "foreman" ? 8 : 4, bossPose.x)
+            i.anim = V4(bossWalk, walking, ul.rig, bossPose.x)
             let hit = sat(1 - Float(sim.tick - b.lastHit) / 4)
             let rage: Float = b.phase >= 2 ? 1 : 0
             var t = V3(1.15 + rage * 0.2, 1.15 - rage * 0.2, 1.15 - rage * 0.2)
@@ -835,25 +967,13 @@ final class SceneRenderer {
         }
         i.ext = V4(0.8, b.hasArm || b.armMaxHP == 0 ? 0 : 8, bossPose.y, bossPose.z)
         shadow(b.x, b.z - 0.5, 4.5, 0.6)
-        bossMesh[b.def].batch.append(i)
-
-        for h in sim.hazards where h.z == nil {
-            let len = (b.z - sim.squadZ) / 2 + 4
-            let c = W(h.x, 0.06, sim.squadZ + len - 5)
-            if h.done {
-                let t = Float(sim.tick - h.hitAt) / 30
-                f.decals.append(Frame.ground(c, h.halfWidth, len, V3(3, 1.2, 0.4), (1 - t) * 0.8, .rect, uv: V4(1, 0, 0, 0)))
-            } else {
-                let t = Float(sim.tick - h.start) / Float(max(1, h.hitAt - h.start))
-                f.decals.append(Frame.ground(c, h.halfWidth, len, SceneRenderer.red * 1.6, 1, .hazard, uv: V4(t, len / h.halfWidth, 0, 0)))
-            }
-        }
+        ul.mesh.batch.append(i)
 
         guard b.mode != .dead, !menuMode else { return }
         let top = W(b.x, height + 0.4, b.z)
         let frac = sat(b.hp / b.maxHP)
         bar(top, w: 3.2, h: 0.32, frac: frac, c: (b.exposed ? SceneRenderer.gold : SceneRenderer.red) * 1.2)
-        r.font.draw("\(Int(ceil(b.hp)))", at: top + V3(0, 1.2, 0), h: 2.2, color: b.exposed ? SceneRenderer.gold * 1.5 : V3(1, 0.3, 0.22), into: &f.text)
+        r.font.draw(hpText(b.hp), at: top + V3(0, 1.2, 0), h: 2.2, color: b.exposed ? SceneRenderer.gold * 1.5 : V3(1, 0.3, 0.22), into: &f.text)
         if let wr = def.weakRadius, b.mode != .approach {
             let wx = b.x + weakShown
             let hit = sat(1 - Float(sim.tick - b.weakLastHit) / 8)
@@ -901,7 +1021,12 @@ final class SceneRenderer {
             let w = sim.content.weapons[p.weapon]
             let t = (p.z - p.startZ) / max(1, p.range)
             if p.support >= 0 { drawSupportShot(p); continue }
-            let tc: V3? = tracers.isEmpty ? nil : tracers[abs(Int(p.startZ * 37 + p.vx * 11)) % tracers.count]
+            var tc: V3? = tracers.isEmpty ? nil : tracers[abs(Int(p.startZ * 37 + p.vx * 11)) % tracers.count]
+            if p.amped {
+                tc = SceneRenderer.amp * 3.2
+                if !w.lobbed { f.add.append(Frame.bill(W(p.x, max(0.6, muzzleY), p.z), 0.4, SceneRenderer.amp * 2.5, 0.8, .glow)) }
+            }
+            if w.kind != .rocket && drawTacticShot(p, w, tc, dense: dense, clear: 0.15 + 0.85 * sat((p.z - front + 0.5) / 1.5), y: muzzleY) { continue }
             if w.kind == .rocket {
                 let arc: Float = min(4, p.range * 0.12)
                 let y = 1 + sin(t * .pi) * arc - t * 0.6

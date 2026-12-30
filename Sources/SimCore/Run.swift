@@ -7,10 +7,15 @@ extension RunMod {
     static let multipliers: [WritableKeyPath<RunMod, Float?>] = [
         \.hordeHP, \.bite, \.speed, \.crowd, \.bossHP, \.escortBite, \.recover, \.expose, \.warn, \.loss,
         \.recruits, \.gates, \.barrelHP, \.blast, \.reaction, \.support, \.damage, \.dodge,
+        \.elites, \.specials, \.supports, \.contraband,
     ]
 
     mutating func stack(_ o: RunMod) {
         for k in RunMod.multipliers { if let v = o[keyPath: k] { self[keyPath: k] = (self[keyPath: k] ?? 1) * v } }
+        if let v = o.rolling { rolling = v }
+        if let v = o.drift { drift = v }
+        if o.armory == true { armory = true }
+        if o.wreckage == true { wreckage = true }
         if let v = o.maxChoices { maxChoices = min(maxChoices ?? v, v) }
         if let v = o.maxAttachments { maxAttachments = max(maxAttachments ?? v, v) }
     }
@@ -43,7 +48,7 @@ extension Content {
     }
 
     /// A copy of the content with a threat level and a twist applied to the run.
-    public func forRun(threat: Int = 0, twist: Int = 0) -> Content {
+    public func forRun(threat: Int = 0, twist: Int = 0, commander: Int = 0) -> Content {
         guard var rd = run else { return self }
         let level = max(0, min(threat, threatLevels.count))
         let tw = twists.indices.contains(twist) ? twist : 0
@@ -51,9 +56,14 @@ extension Content {
         for t in threatLevels.prefix(level) { m.stack(t) }
         if tw > 0 { m.stack(twists[tw]) }
         var c = self
+        var led = false
+        if commanderDefs.indices.contains(commander) {
+            c.commander = commander
+            if let cm = commanderDefs[commander].mod { m.stack(cm); led = true }
+        }
         rd.active = m; rd.level = level; rd.twist = tw
         c.run = rd
-        if level == 0 && tw == 0 { return c }
+        if level == 0 && tw == 0 && !led { return c }
 
         let hp = m.hordeHP ?? 1, bite = m.bite ?? 1, crowd = m.crowd ?? 1
         let rec = m.recruits ?? 1, gateRec = rec * (m.gates ?? 1)
@@ -92,6 +102,8 @@ extension Content {
                     e.warn = (e.warn ?? 1.6) * warn
                     e.loss = min(1, (e.loss ?? 0.4) * loss)
                 case .boss: e.hpScale = (e.hpScale ?? 1) * (m.bossHP ?? 1)
+                case .obstacle: e.loss = e.loss.map { min(1, $0 * loss) }
+                case .amp: break
                 }
                 return e
             }
@@ -102,6 +114,9 @@ extension Content {
             c.stages[i].variants = c.stages[i].variants?.map(events)
             if let k = m.maxChoices, let sp = c.stages[i].route?.spoils, sp.count > k { c.stages[i].route?.spoils = Array(sp.prefix(k)) }
         }
+        if let ch = c.director?.chunks {
+            for i in ch.indices { c.director?.chunks[i].events = events(ch[i].events) }
+        }
         for i in c.enemies.indices { c.enemies[i].speed *= m.speed ?? 1 }
         for i in c.bosses.indices {
             var b = c.bosses[i]
@@ -111,7 +126,7 @@ extension Content {
             for p in b.phases.indices {
                 for a in b.phases[p].attacks.indices {
                     var at = b.phases[p].attacks[a]
-                    if at.kind == .slam || at.kind == .sweep {
+                    if at.kind == .slam || at.kind == .sweep || at.kind == .flood || at.kind == .rush {
                         at.windup = max(0.9, at.windup * warn)
                         at.recover *= m.recover ?? 1
                         at.loss = at.loss.map { min(1, $0 * loss) }

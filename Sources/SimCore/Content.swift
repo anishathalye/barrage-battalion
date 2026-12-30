@@ -13,6 +13,11 @@ public struct Content: Codable {
     public var supports: [SupportDef]?
     public var reactions: ReactionRules?
     public var run: RunDef?
+    public var commanders: [CommanderDef]?
+    public var regions: [RegionDef]?
+    public var director: DirectorDef?
+    /// Set by `Content.forRun`: index of the commander leading this run.
+    public var commander: Int?
 
     public var attachmentDefs: [AttachmentDef] { attachments ?? [] }
     public var perkDefs: [PerkDef] { perks ?? [] }
@@ -21,6 +26,13 @@ public struct Content: Codable {
     public func perkIndex(_ id: String) -> Int? { perkDefs.firstIndex { $0.id == id } }
     public func supportIndex(_ id: String) -> Int? { supportDefs.firstIndex { $0.id == id } }
     public func stageIndex(_ id: String) -> Int? { stages.firstIndex { $0.id == id } }
+    public var commanderDefs: [CommanderDef] { commanders ?? [] }
+    public var commanderDef: CommanderDef? { commander.flatMap { commanderDefs.indices.contains($0) ? commanderDefs[$0] : nil } }
+    public func commanderIndex(_ id: String) -> Int? { commanderDefs.firstIndex { $0.id == id } }
+    public func region(_ id: String?) -> RegionDef? { regions?.first { $0.id == (id ?? "harbor") } }
+    /// The weapon a prototype grew out of, or the weapon itself.
+    public func baseWeapon(_ i: Int) -> Int { weapons[i].proto.flatMap { weaponIndex($0.base) } ?? i }
+    public func act(of depth: Int) -> Int { run?.acts?.lastIndex { $0.first <= depth } ?? 0 }
     /// Standalone stages shown in the menu.
     public var operations: [Int] { stages.indices.filter { stages[$0].route == nil } }
 
@@ -42,15 +54,34 @@ public struct Content: Codable {
         }
         try check(!weapons.isEmpty && !stages.isEmpty, "content needs weapons and stages")
         try check(rules.maxBodies > 0 && rules.tickRate > 0, "bad rules")
-        for s in stages {
+        for w in weapons {
+            if let p = w.proto {
+                try check(weaponIndex(p.base) != nil && attachmentIndex(p.attachment) != nil && perkIndex(p.perk) != nil, "\(w.id): bad prototype")
+            }
+        }
+        for c in commanderDefs {
+            if let u = c.startSupport { try check(u == "*" || supportIndex(u) != nil, "\(c.id): unknown support") }
+            if let p = c.startPerk { try check(p == "*" || perkIndex(p) != nil, "\(c.id): unknown perk") }
+        }
+        var all = stages
+        if let d = director {
+            for f in d.specials { try check(enemyIndex(f) != nil, "director: unknown enemy \(f)") }
+            for ch in d.chunks {
+                var s = stages[0]
+                s.id = ch.id; s.route = nil; s.variants = nil; s.events = ch.events; s.plan = nil
+                all.append(s)
+            }
+        }
+        for s in all {
+            for b in s.plan?.bosses ?? [] { try check(bossIndex(b) != nil, "\(s.id): unknown boss \(b)") }
             try check(weaponIndex(s.startWeapon) != nil, "\(s.id): unknown weapon \(s.startWeapon)")
             try check(s.startSquad > 0, "\(s.id): empty start squad")
             for r in s.route?.next ?? [] { try check(stageIndex(r) != nil, "\(s.id): unknown route \(r)") }
             func checkReward(_ r: RewardDef?) throws {
                 guard let r = r else { return }
-                if let w = r.weapon { try check(weaponIndex(w) != nil, "\(s.id): unknown weapon \(w)") }
+                if let w = r.weapon { try check(w == "*" || w == "^" || weaponIndex(w) != nil, "\(s.id): unknown weapon \(w)") }
                 if let a = r.attachment { try check(a == "*" || attachmentIndex(a) != nil, "\(s.id): unknown attachment \(a)") }
-                if let p = r.perk { try check(p == "*" || perkIndex(p) != nil, "\(s.id): unknown perk \(p)") }
+                if let p = r.perk { try check(p == "*" || p == "!" || perkIndex(p) != nil, "\(s.id): unknown perk \(p)") }
                 if let u = r.support { try check(u == "*" || supportIndex(u) != nil, "\(s.id): unknown support \(u)") }
             }
             for r in s.route?.spoils ?? [] { try checkReward(r) }
@@ -66,6 +97,8 @@ public struct Content: Codable {
                     case .barrel:
                         try check(e.hp != nil, "\(s.id): barrel without hp at \(e.at)")
                         try checkReward(e.reward)
+                    case .obstacle: try check(e.obstacle != nil && e.x != nil && e.width != nil, "\(s.id): bad obstacle at \(e.at)")
+                    case .amp: try check(e.x != nil && e.width != nil && e.hpScale != nil, "\(s.id): bad amplifier at \(e.at)")
                     case .strike: try check(e.width != nil, "\(s.id): strike without width at \(e.at)")
                     case .horde:
                         try check(enemyIndex(e.enemy ?? "") != nil && (e.count ?? 0) > 0, "\(s.id): bad horde at \(e.at)")
@@ -120,7 +153,7 @@ public struct Rules: Codable {
     public var maxSupports: Int?
 }
 
-public enum WeaponKind: String, Codable { case bullet, rocket }
+public enum WeaponKind: String, Codable { case bullet, rocket, grenade, arc }
 
 public struct WeaponDef: Codable {
     public var id: String
@@ -143,11 +176,33 @@ public struct WeaponDef: Codable {
     public var crowdValue: Float?
     /// Heavy hits shatter chilled enemies.
     public var heavy: Bool?
+    public var desc: String?
+    public var icon: String?
+    /// Pellets per shot, fanned across `fan` units of sideways travel per unit forward.
+    public var pellets: Int?
+    public var fan: Float?
+    /// Share of damage lost at full range.
+    public var falloff: Float?
+    /// Enemies one shot passes through.
+    public var pierce: Int?
+    /// Multiplier against specials and elites.
+    public var hunter: Float?
+    /// Multiplier against shields and armor.
+    public var breaker: Float?
+    public var bounces: Int?
+    public var chain: Int?
+    public var chainRange: Float?
+    /// Multiplier on damage to barrels and gates, to make up for a short reach.
+    public var reachScale: Float?
+    public var proto: ProtoDef?
+    public var look: LookDef?
+    public var sound: String?
 
     public var dps: Float { damage * fireRate }
+    public var lobbed: Bool { kind == .rocket || kind == .grenade }
 }
 
-public enum EnemyBehavior: String, Codable { case shambler, sprinter, bloater }
+public enum EnemyBehavior: String, Codable, CaseIterable { case shambler, sprinter, bloater, riot, saboteur, spitter, charger, screamer }
 
 public struct EnemyDef: Codable {
     public var id: String
@@ -165,6 +220,13 @@ public struct EnemyDef: Codable {
     public var blastRadius: Float?
     public var blastDamage: Float?
     public var scale: Float
+    public var desc: String?
+    /// Strength of the behavior: shield health, drain rate, spit loss, charge loss or aura speed.
+    public var power: Float?
+    /// Distance from the squad at which the behavior starts.
+    public var reach: Float?
+    public var look: LookDef?
+    public var special: Bool { behavior != .shambler && behavior != .sprinter && behavior != .bloater }
 }
 
 public struct GateDef: Codable {
@@ -193,13 +255,15 @@ public struct RewardDef: Codable, Equatable {
     public var attachment: String?
     public var perk: String?
     public var support: String?
+    /// Share of the squad granted at once.
+    public var share: Float?
 
     public var isBuild: Bool { attachment != nil || perk != nil || support != nil }
 }
 
-public enum BarrelStyle: String, Codable { case drum, tires, bomb, cage }
+public enum BarrelStyle: String, Codable { case drum, tires, bomb, cage, barricade }
 
-public enum EventKind: String, Codable { case gates, barrel, horde, boss, strike }
+public enum EventKind: String, Codable { case gates, barrel, horde, boss, strike, obstacle, amp }
 
 public struct StageEvent: Codable {
     public var kind: EventKind
@@ -224,6 +288,10 @@ public struct StageEvent: Codable {
     /// Strike only: share of the soldiers caught in the lane that fall, and seconds of warning.
     public var loss: Float?
     public var warn: Float?
+    public var obstacle: ObstacleKind?
+    public var mutation: Mutation?
+    /// Number of elites in the horde.
+    public var elites: Int?
 }
 
 public struct StageDef: Codable {
@@ -241,13 +309,17 @@ public struct StageDef: Codable {
     public var look: Int?
     /// Alternative layouts. A run's seed picks one of these or `events`.
     public var variants: [[StageEvent]]?
+    public var region: String?
+    /// Which scenery of the region lines this stage.
+    public var terrain: String?
+    public var plan: PlanDef?
 
     public var layoutCount: Int { 1 + (variants?.count ?? 0) }
 
     public var length: Float { events.last?.at ?? 1 }
 }
 
-public enum AttackKind: String, Codable { case slam, sweep, summon, dropGates, dropBarrel }
+public enum AttackKind: String, Codable { case slam, sweep, summon, dropGates, dropBarrel, flood, hijack, rush }
 
 public struct AttackDef: Codable {
     public var kind: AttackKind
@@ -262,6 +334,7 @@ public struct AttackDef: Codable {
     public var hp: Float?
     public var reward: RewardDef?
     public var needsArm: Bool?
+    public var duration: Float?
 }
 
 public struct PhaseDef: Codable {
@@ -297,6 +370,11 @@ public struct BossDef: Codable {
     public var exposeRamp: Float?
     public var armName: String?
     public var height: Float?
+    public var desc: String?
+    /// Seconds a fallen partner of a pair stays down before the survivor revives it.
+    public var pair: Float?
+    public var look: LookDef?
+    public var sound: String?
 }
 
 public enum AttachmentKind: String, Codable { case incendiary, cryo, shock, ricochet, split, impact }
@@ -326,10 +404,13 @@ public struct ReactionRules: Codable {
     public var bossShare: Float
 }
 
-public enum PerkKind: String, Codable {
+public enum PerkKind: String, Codable, CaseIterable {
     case countermand, lastStand, reserves, recruiter, salvage, banker, sidestep, frenzy
     case demolitions, catalyst, bloodPact, rally, giantSlayer, bulwark
     case commander, marksman, medic, overwatch, scavenger, vengeance
+    case twinGate, amplifier, corpseBomb, ram, overcharge, slug, airstrike, phalanx, momentum, bounty
+    case secondWind, martyr, spite, mirror, wildfire, echo, closeQuarters, hunter
+    case glass, blackMarket, overdraft, volatile, tunnel, cursed, hotBarrel, bloodMoney
 }
 
 public struct PerkDef: Codable {
@@ -341,6 +422,9 @@ public struct PerkDef: Codable {
     public var power: Float
     public var threshold: Float?
     public var value: Float
+    /// Strength of the drawback. Perks with a cost are contraband and only come from contraband crates.
+    public var cost: Float?
+    public var isContraband: Bool { cost != nil }
 }
 
 public enum SupportSlot: String, Codable { case flank, front }
@@ -364,6 +448,11 @@ public struct SupportDef: Codable {
     public var regen: Float?
     public var radius: Float
     public var value: Float
+    public var role: SupportRole?
+    /// Medic: share of losses revived. Stomp: seconds of squad fire. Ram: share of barrel health smashed.
+    public var power: Float?
+    public var slow: Float?
+    public var look: LookDef?
 }
 
 public struct RouteDef: Codable {
@@ -395,6 +484,9 @@ public struct RunDef: Codable {
     public var active: RunMod?
     public var level: Int?
     public var twist: Int?
+    public var acts: [ActDef]?
+    /// Weapon levels kept when switching to another weapon.
+    public var keepLevels: Float?
 }
 
 /// A change to the rules of one run. Every number is a multiplier unless noted.
@@ -424,4 +516,15 @@ public struct RunMod: Codable {
     /// Absolute limits.
     public var maxChoices: Int?
     public var maxAttachments: Int?
+    public var elites: Float?
+    public var specials: Float?
+    public var supports: Float?
+    public var contraband: Float?
+    /// Sideways speed of rolling barrels, and drift of fixed gates. Absolute values.
+    public var rolling: Float?
+    public var drift: Float?
+    /// Every weapon is in the arsenal.
+    public var armory: Bool?
+    /// Hazards and wrecks on every road.
+    public var wreckage: Bool?
 }
