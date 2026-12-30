@@ -1,0 +1,563 @@
+#include <metal_stdlib>
+using namespace metal;
+
+struct Uniforms {
+    float4x4 viewProj;
+    float4x4 shadowMat;
+    float4x4 invViewProj;
+    float4 camPos;     // w = time
+    float4 camRight;
+    float4 camUp;
+    float4 sunDir;     // towards the sun
+    float4 sunColor;
+    float4 skyColor;
+    float4 groundColor;
+    float4 fogColor;   // w = density
+    float4 params;     // x = scroll, y = exposure, z = flash, w = shadow texel
+};
+
+struct VIn {
+    packed_float3 pos;
+    char4 nrm;
+    uchar4 col;
+    uchar4 mat;
+};
+
+struct Inst {
+    float4 r0, r1, r2;
+    float4 tint;   // rgb, a = white flash
+    float4 anim;   // x phase, y amp, z mode, w param
+    float4 ext;    // x glow, y hidden bone mask, z p2, w p3
+};
+
+struct Pivots { float4 p[8]; };
+
+constant float PI = 3.14159265;
+
+float3 toLinear(float3 c) { return c * c * (c * 0.2 + 0.8) ; }
+float3 rotX(float3 p, float a) { float c = cos(a), s = sin(a); return float3(p.x, p.y * c - p.z * s, p.y * s + p.z * c); }
+float3 rotY(float3 p, float a) { float c = cos(a), s = sin(a); return float3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c); }
+float3 rotZ(float3 p, float a) { float c = cos(a), s = sin(a); return float3(p.x * c - p.y * s, p.y * s + p.x * c, p.z); }
+
+void animate(int bone, float4 an, float4 ext, constant Pivots& pv, thread float3& p, thread float3& n) {
+    int mode = int(an.z);
+    if (mode == 0) return;
+    float ph = an.x, amp = an.y;
+    float s = sin(ph), c = cos(ph);
+    float3 piv = pv.p[bone].xyz;
+    float3 q = p - piv;
+    float ax = 0, ay = 0, az = 0;
+    float3 off = 0;
+    bool upper = !(bone == 4 || bone == 5);
+    float lean = 0, sway = 0, twist = 0, bob = 0;
+
+    if (mode == 1) { // soldier
+        if (bone == 4) ax = s * 0.75 * amp;
+        if (bone == 5) ax = -s * 0.75 * amp;
+        if (bone == 6) { off.z = an.w * 0.07; ax = an.w * 0.08 + c * 0.03 * amp; }
+        if (bone == 1) ax = -0.05 + s * 0.03;
+        bob = abs(c) * 0.07 * amp;
+        lean = -0.12 * amp;
+        twist = s * 0.08 * amp;
+        sway = ext.z;
+    } else if (mode == 2) { // shambler
+        if (bone == 4) ax = s * 0.5 * amp;
+        if (bone == 5) ax = -s * 0.4 * amp;
+        if (bone == 2) { ax = s * 0.25; az = -0.1 + c * 0.08; }
+        if (bone == 3) { ax = -s * 0.25 + 0.1; az = 0.1; }
+        if (bone == 1) { az = sin(ph * 0.5) * 0.2; ax = c * 0.1; }
+        bob = abs(c) * 0.05 * amp;
+        sway = s * 0.1 * amp;
+        twist = s * 0.15 * amp;
+        lean = an.w * 0.35;
+    } else if (mode == 3) { // sprinter
+        if (bone == 4) ax = s * 1.0 * amp;
+        if (bone == 5) ax = -s * 1.0 * amp;
+        if (bone == 2) ax = -s * 0.9 * amp + 0.6;
+        if (bone == 3) ax = s * 0.9 * amp + 0.6;
+        bob = abs(c) * 0.12 * amp;
+        lean = -0.2 * amp + an.w * 0.35;
+        twist = s * 0.2;
+    } else if (mode == 4) { // boss: w = raise, ext.z = slam, ext.w = roar
+        float raise = an.w, slam = ext.z, roar = ext.w;
+        if (bone == 4) ax = s * 0.35 * amp;
+        if (bone == 5) ax = -s * 0.35 * amp;
+        if (bone == 3) { ax = -s * 0.25 * amp + raise * 2.5 + slam * 0.9 + roar * 0.8; az = -roar * 0.7 - raise * 0.2; }
+        if (bone == 2) { ax = s * 0.25 * amp + raise * 1.6 + slam * 0.8 + roar * 0.8; az = roar * 0.9 + 0.05 * sin(ph); }
+        if (bone == 1) { ax = raise * 0.2 + roar * 0.45 - slam * 0.2; ay = sin(ph * 0.7) * 0.15; }
+        bob = abs(c) * 0.18 * amp - slam * 0.5 + sin(ph * 2.0) * 0.04;
+        lean = raise * 0.18 - slam * 0.45 + roar * 0.2;
+        sway = s * 0.05 * amp;
+        twist = s * 0.08 * amp + raise * 0.25 - slam * 0.2;
+    } else if (mode == 5) { // tumbling body
+        float f = an.w;
+        if (bone == 4) { ax = 0.5 * f + s * 0.3; az = -0.25 * f; }
+        if (bone == 5) { ax = -0.3 * f - s * 0.3; az = 0.25 * f; }
+        if (bone == 2) { ax = 1.2 * f + s * 0.5; az = -0.9 * f; }
+        if (bone == 3) { ax = 1.0 * f - s * 0.5; az = 0.9 * f; }
+        if (bone == 6) { ax = 0.8 * f; }
+        if (bone == 1) ax = 0.4 * f;
+    } else if (mode == 6) { // cheer
+        float j = abs(sin(ph));
+        if (bone == 6) { ax = 0.9 + j * 0.3; }
+        if (bone == 4) ax = 0.3 * j;
+        if (bone == 5) ax = -0.2 * j;
+        p.y += j * 0.35 * amp;
+        q = p - piv;
+    }
+    q = rotZ(rotY(rotX(q, ax), ay), az);
+    n = rotZ(rotY(rotX(n, ax), ay), az);
+    p = q + piv + off;
+    if (upper) {
+        float3 h = pv.p[0].xyz;
+        float3 r = p - h;
+        r = rotZ(rotY(rotX(r, lean), twist), sway);
+        n = rotZ(rotY(rotX(n, lean), twist), sway);
+        p = r + h;
+    }
+    p.y += bob;
+}
+
+float3 xform(Inst i, float3 p) { float4 v = float4(p, 1); return float3(dot(i.r0, v), dot(i.r1, v), dot(i.r2, v)); }
+float3 xformN(Inst i, float3 n) { return normalize(float3(dot(i.r0.xyz, n), dot(i.r1.xyz, n), dot(i.r2.xyz, n))); }
+
+// ---------------------------------------------------------------- noise
+float hash12(float2 p) { float3 p3 = fract(float3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float vnoise(float2 p) {
+    float2 i = floor(p), f = fract(p);
+    f = f * f * (3 - 2 * f);
+    return mix(mix(hash12(i), hash12(i + float2(1, 0)), f.x), mix(hash12(i + float2(0, 1)), hash12(i + float2(1, 1)), f.x), f.y);
+}
+float fbm(float2 p) { float a = 0.5, s = 0; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
+
+// ---------------------------------------------------------------- lighting
+constexpr sampler shadowSamp(coord::normalized, filter::linear, address::clamp_to_edge, compare_func::less_equal);
+
+float shadowAt(float3 wp, float3 n, constant Uniforms& u, depth2d<float> sm) {
+    float4 sp = u.shadowMat * float4(wp + n * 0.04, 1);
+    float2 uv = sp.xy * float2(0.5, -0.5) + 0.5;
+    if (uv.x < 0.001 || uv.x > 0.999 || uv.y < 0.001 || uv.y > 0.999 || sp.z > 1) return 1;
+    float t = u.params.w * 1.2;
+    float z = sp.z - 0.0015;
+    float s = sm.sample_compare(shadowSamp, uv + float2(-t, -t), z);
+    s += sm.sample_compare(shadowSamp, uv + float2(t, -t), z);
+    s += sm.sample_compare(shadowSamp, uv + float2(-t, t), z);
+    s += sm.sample_compare(shadowSamp, uv + float2(t, t), z);
+    return s * 0.25;
+}
+
+float3 skyGrad(float3 d, constant Uniforms& u) {
+    float h = saturate(d.y);
+    float3 zen = u.skyColor.rgb * float3(0.45, 0.7, 1.25);
+    float3 col = mix(u.fogColor.rgb, zen, pow(h, 0.55));
+    float sd = saturate(dot(d, u.sunDir.xyz));
+    col += u.sunColor.rgb * (pow(sd, 8.0) * 0.12 + pow(sd, 64.0) * 0.3);
+    return col;
+}
+
+float3 applyFog(float3 col, float3 wp, constant Uniforms& u) {
+    float3 v = wp - u.camPos.xyz;
+    float d = length(v);
+    float f = 1 - exp(-max(0.0, d - 30.0) * u.fogColor.w);
+    float3 fc = skyGrad(normalize(float3(v.x, max(v.y, 0.0) * 0.3 + 0.01, v.z)), u);
+    return mix(col, fc, saturate(f));
+}
+
+float3 shade(float3 alb, float3 n, float3 wp, float rough, float metal, float ao, float sh, constant Uniforms& u) {
+    float3 v = normalize(u.camPos.xyz - wp);
+    float3 l = u.sunDir.xyz;
+    float ndl = saturate(dot(n, l));
+    float3 amb = mix(u.groundColor.rgb, u.skyColor.rgb, n.y * 0.5 + 0.5) * ao;
+    float3 h = normalize(l + v);
+    float ndh = saturate(dot(n, h));
+    float a = max(rough * rough, 0.03);
+    float a2 = a * a;
+    float dd = ndh * ndh * (a2 - 1) + 1;
+    float D = a2 / (PI * dd * dd);
+    float3 f0 = mix(float3(0.04), alb, metal);
+    float3 F = f0 + (1 - f0) * pow(1 - saturate(dot(h, v)), 5.0);
+    float3 spec = min(D * F * 0.25, float3(8)) * ndl * sh * u.sunColor.rgb;
+    float3 diff = alb * (1 - metal * 0.8);
+    float3 col = diff * (amb + u.sunColor.rgb * ndl * sh) + spec;
+    // environment reflection
+    float3 r = reflect(-v, n);
+    float3 env = r.y > 0 ? skyGrad(r, u) : mix(u.fogColor.rgb * 0.6, u.groundColor.rgb * 0.5, saturate(-r.y * 3));
+    float fr = pow(1 - saturate(dot(n, v)), 5.0);
+    float3 Fe = f0 + (max(float3(1 - rough), f0) - f0) * fr;
+    col += env * Fe * (1 - rough * 0.85) * ao;
+    return col;
+}
+
+// ---------------------------------------------------------------- meshes
+struct MOut {
+    float4 pos [[position]];
+    float3 wp;
+    float3 n;
+    float4 col;
+    float3 mat;   // rough, metal, ao
+    float4 fx;    // flash, glow rgb-ish
+};
+
+vertex MOut meshVS(uint vid [[vertex_id]], uint iid [[instance_id]],
+                   const device VIn* vb [[buffer(0)]], const device Inst* ib [[buffer(1)]],
+                   constant Uniforms& u [[buffer(2)]], constant Pivots& pv [[buffer(3)]]) {
+    VIn v = vb[vid];
+    Inst ins = ib[iid];
+    float3 p = float3(v.pos);
+    float3 n = float3(v.nrm.xyz) / 127.0;
+    int bone = v.mat.z & 15;
+    bool tinted = (v.mat.z & 16) != 0;
+    animate(bone, ins.anim, ins.ext, pv, p, n);
+    MOut o;
+    o.wp = xform(ins, p);
+    o.n = xformN(ins, n);
+    o.pos = u.viewProj * float4(o.wp, 1);
+    if ((int(ins.ext.y) >> bone) & 1) o.pos = float4(0, 0, -2, 1);
+    float3 c = toLinear(float3(v.col.rgb) / 255.0);
+    if (tinted) c *= ins.tint.rgb; else c *= mix(float3(1), ins.tint.rgb, ins.anim.z > 0.5 ? 1.0 : 0.0);
+    o.col = float4(c, float(v.col.a) / 255.0);
+    o.mat = float3(float(v.mat.x) / 255.0, float(v.mat.y) / 255.0, float(v.mat.w) / 255.0);
+    o.fx = float4(ins.tint.a, ins.ext.x, 0, 0);
+    return o;
+}
+
+fragment float4 meshFS(MOut in [[stage_in]], bool front [[front_facing]], constant Uniforms& u [[buffer(2)]],
+                       depth2d<float> sm [[texture(0)]]) {
+    float3 n = normalize(in.n);
+    if (!front) n = -n;
+    float sh = shadowAt(in.wp, n, u, sm);
+    float3 col = shade(in.col.rgb, n, in.wp, in.mat.x, in.mat.y, in.mat.z, sh, u);
+    col = mix(col, in.col.rgb * 3.0, in.col.a);
+    float3 v = normalize(u.camPos.xyz - in.wp);
+    float rim = pow(1 - saturate(dot(n, v)), 3.0);
+    col += rim * in.fx.y * (in.col.rgb + 0.25) * 1.5;
+    col = mix(col, float3(2.2, 2.1, 2.0), in.fx.x);
+    return float4(applyFog(col, in.wp, u), 1);
+}
+
+vertex float4 shadowVS(uint vid [[vertex_id]], uint iid [[instance_id]],
+                       const device VIn* vb [[buffer(0)]], const device Inst* ib [[buffer(1)]],
+                       constant Uniforms& u [[buffer(2)]], constant Pivots& pv [[buffer(3)]]) {
+    VIn v = vb[vid];
+    Inst ins = ib[iid];
+    float3 p = float3(v.pos);
+    float3 n = float3(0, 1, 0);
+    int bone = v.mat.z & 15;
+    if ((int(ins.ext.y) >> bone) & 1) return float4(0, 0, -2, 1);
+    animate(bone, ins.anim, ins.ext, pv, p, n);
+    return u.shadowMat * float4(xform(ins, p), 1);
+}
+
+// ---------------------------------------------------------------- fullscreen / sky
+struct FOut { float4 pos [[position]]; float2 uv; };
+vertex FOut fullVS(uint vid [[vertex_id]]) {
+    float2 p = float2((vid << 1) & 2, vid & 2);
+    FOut o; o.pos = float4(p * 2 - 1, 1, 1); o.uv = float2(p.x, 1 - p.y); return o;
+}
+
+fragment float4 skyFS(FOut in [[stage_in]], constant Uniforms& u [[buffer(2)]]) {
+    float4 w = u.invViewProj * float4(in.uv.x * 2 - 1, 1 - in.uv.y * 2, 1, 1);
+    float3 d = normalize(w.xyz / w.w - u.camPos.xyz);
+    float3 col = skyGrad(d, u);
+    if (d.y > 0.01) {
+        float2 cp = d.xz / (d.y + 0.08) * 1.5 + float2(u.camPos.w * 0.01, 0);
+        float cl = smoothstep(0.5, 0.85, fbm(cp));
+        col = mix(col, float3(1.15, 1.12, 1.1) * (0.6 + 0.4 * u.sunColor.rgb / 3.0), cl * 0.7 * smoothstep(0.01, 0.15, d.y));
+    }
+    col += u.sunColor.rgb * smoothstep(0.9993, 0.9997, dot(d, u.sunDir.xyz)) * 4;
+    return float4(col, 1);
+}
+
+// ---------------------------------------------------------------- road and water
+struct GOut { float4 pos [[position]]; float3 wp; };
+vertex GOut groundVS(uint vid [[vertex_id]], constant Uniforms& u [[buffer(2)]], constant float4& rect [[buffer(4)]],
+                     constant float4& ext [[buffer(5)]]) {
+    // rect: x0, x1, z0, z1 ; ext.x = y
+    float2 c[6] = { float2(0,0), float2(1,0), float2(1,1), float2(0,0), float2(1,1), float2(0,1) };
+    float2 k = c[vid];
+    GOut o;
+    o.wp = float3(mix(rect.x, rect.y, k.x), ext.x, mix(rect.z, rect.w, k.y));
+    o.pos = u.viewProj * float4(o.wp, 1);
+    return o;
+}
+
+float band(float x, float c, float w, float aa) { return 1 - smoothstep(w - aa, w + aa, abs(x - c)); }
+
+fragment float4 roadFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]], depth2d<float> sm [[texture(0)]]) {
+    float2 p = float2(in.wp.x, -in.wp.z + u.params.x);
+    float dist = length(in.wp - u.camPos.xyz);
+    float aa = max(fwidth(p.x), 0.004);
+    float detail = saturate(1 - dist / 70);
+    float big = fbm(p * 0.18);
+    float mid = vnoise(p * 1.7);
+    float fine = vnoise(p * 23.0) * 0.6 + vnoise(p * 51.0) * 0.4;
+    float3 alb = float3(0.105, 0.108, 0.115) * (0.8 + 0.4 * big) * (0.92 + 0.16 * mid);
+    alb *= 1 + (fine - 0.5) * 0.5 * detail;
+    // wheel wear in each lane
+    float lane = fract((p.x + 5.5) / 2.75) - 0.5;
+    float wear = band(abs(lane), 0.22, 0.09, 0.08);
+    alb *= 1 - wear * 0.18;
+    // repair patches
+    float2 cell = floor(p / float2(2.75, 9));
+    float pr = hash12(cell);
+    float2 cf = fract(p / float2(2.75, 9));
+    if (pr > 0.86 && cf.x > 0.15 && cf.x < 0.8 && cf.y > 0.2 && cf.y < 0.6) alb *= 0.78;
+    // cracks
+    float cr = abs(vnoise(p * 0.9 + 3.0) - 0.5);
+    float crack = (1 - smoothstep(0.0, 0.012, cr)) * smoothstep(0.55, 0.7, vnoise(p * 0.21 + 9.0));
+    alb *= 1 - crack * 0.6 * detail;
+    // expansion joints
+    float joint = band(fract(p.y / 40.0) * 40.0, 20.0, 0.08, max(fwidth(p.y), 0.01));
+    // markings
+    float aay = max(fwidth(p.y), 0.01);
+    float dash = band(fract(p.y / 8.0) * 8.0, 2.0, 1.8, aay);
+    float mk = max(band(p.x, 2.75, 0.07, aa), band(p.x, -2.75, 0.07, aa)) * dash;
+    float edge = band(abs(p.x), 5.15, 0.09, aa);
+    float yel = band(abs(p.x), 0.14, 0.06, aa);
+    float worn = saturate(0.55 + 0.6 * vnoise(p * 3.0) - crack);
+    alb = mix(alb, float3(0.62, 0.62, 0.6), saturate(mk + edge) * worn * 0.85);
+    alb = mix(alb, float3(0.55, 0.38, 0.1), yel * worn * 0.7);
+    alb = mix(alb, float3(0.03), joint);
+    float3 n = normalize(float3((fine - 0.5) * 0.12 * detail, 1, (mid - 0.5) * 0.05));
+    float ao = 1 - 0.45 * smoothstep(4.6, 5.6, abs(p.x));
+    float sh = shadowAt(in.wp, float3(0, 1, 0), u, sm);
+    float rough = mix(0.85, 0.6, wear);
+    float3 col = shade(alb, n, in.wp, rough, 0, ao, sh, u);
+    return float4(applyFog(col, in.wp, u), 1);
+}
+
+fragment float4 waterFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]]) {
+    float t = u.camPos.w;
+    float2 p = float2(in.wp.x, in.wp.z - u.params.x);
+    float3 v = u.camPos.xyz - in.wp;
+    float dist = length(v); v /= dist;
+    float fade = saturate(1 - dist / 500);
+    float2 q = p * 0.35;
+    float e = 0.15;
+    float2 o1 = float2(t * 0.4, t * 0.25), o2 = float2(-t * 0.3, t * 0.5);
+    float h0 = vnoise(q + o1) + 0.5 * vnoise(q * 2.7 + o2);
+    float hx = vnoise(q + o1 + float2(e, 0)) + 0.5 * vnoise((q + float2(e, 0)) * 2.7 + o2);
+    float hz = vnoise(q + o1 + float2(0, e)) + 0.5 * vnoise((q + float2(0, e)) * 2.7 + o2);
+    float3 n = normalize(float3((h0 - hx) * 0.9 * fade, 1, (h0 - hz) * 0.9 * fade));
+    float3 r = reflect(-v, n); r.y = abs(r.y);
+    float fr = 0.03 + 0.97 * pow(1 - saturate(dot(n, v)), 5.0);
+    float3 deep = float3(0.02, 0.09, 0.13) * (u.skyColor.rgb + 0.4);
+    float3 col = mix(deep, skyGrad(r, u), fr);
+    col += u.sunColor.rgb * pow(saturate(dot(r, u.sunDir.xyz)), 300.0) * 3;
+    // shadow of the deck on the water
+    float sx = in.wp.x + u.sunDir.x / u.sunDir.y * 20.0;
+    col *= mix(0.55, 1.0, smoothstep(7.0, 11.0, abs(sx)));
+    return float4(applyFog(col, in.wp, u), 1);
+}
+
+// ---------------------------------------------------------------- sprites
+struct Spr {
+    float4 pos;    // xyz, w = size (half width)
+    float4 col;
+    float4 ax;     // xyz = axis (half extent along length) ; w = shape
+    float4 uv;     // uv rect or params
+    float4 ex;     // x = rotation, y = mode (0 billboard, 1 ground, 2 axial, 3 vertical card), z,w params
+};
+struct SOut {
+    float4 pos [[position]];
+    float2 q;
+    float4 col;
+    float4 uv;
+    float4 ex;
+    float shape [[flat]];
+    float3 wp;
+};
+
+vertex SOut spriteVS(uint vid [[vertex_id]], uint iid [[instance_id]], const device Spr* sb [[buffer(1)]],
+                     constant Uniforms& u [[buffer(2)]]) {
+    float2 c[6] = { float2(-1,-1), float2(1,-1), float2(1,1), float2(-1,-1), float2(1,1), float2(-1,1) };
+    Spr s = sb[iid];
+    float2 k = c[vid];
+    int mode = int(s.ex.y);
+    float3 w;
+    float cs = cos(s.ex.x), sn = sin(s.ex.x);
+    float2 r = float2(k.x * cs - k.y * sn, k.x * sn + k.y * cs);
+    if (mode == 0) {
+        w = s.pos.xyz + (u.camRight.xyz * r.x + u.camUp.xyz * r.y * s.ax.x) * s.pos.w;
+    } else if (mode == 1) {
+        w = s.pos.xyz + float3(r.x * s.pos.w, 0, -r.y * s.ax.x);
+    } else if (mode == 2) {
+        float3 toC = normalize(u.camPos.xyz - s.pos.xyz);
+        float3 side = normalize(cross(s.ax.xyz, toC) + 1e-5);
+        w = s.pos.xyz + side * k.x * s.pos.w + s.ax.xyz * k.y;
+    } else if (mode == 3) {
+        w = s.pos.xyz + float3(k.x * s.pos.w, k.y * s.ax.x, 0);
+    } else { // text billboard: ax.xy offset handled on cpu; ax.x = half height
+        w = s.pos.xyz + u.camRight.xyz * (k.x * s.pos.w + s.ax.y) + u.camUp.xyz * (k.y * s.ax.x + s.ax.z);
+    }
+    SOut o;
+    o.pos = u.viewProj * float4(w, 1);
+    o.q = k; o.col = s.col; o.uv = s.uv; o.ex = s.ex; o.shape = s.ax.w; o.wp = w;
+    return o;
+}
+
+// Premultiplied output: alpha 0 means additive.
+fragment float4 spriteFS(SOut in [[stage_in]], constant Uniforms& u [[buffer(2)]], texture2d<float> atlas [[texture(1)]]) {
+    constexpr sampler ls(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    int sh = int(in.shape + 0.5);
+    float2 q = in.q;
+    float r = length(q);
+    float t = u.camPos.w;
+    float3 c = in.col.rgb;
+    float a = in.col.a;
+    switch (sh) {
+    case 0: { // soft additive glow
+        float g = saturate(1 - r); g = g * g;
+        return float4(c * g * a, 0);
+    }
+    case 1: { // smoke puff
+        float n = vnoise(q * 2.2 + in.uv.x * 31.0) * 0.65 + vnoise(q * 5.0 + in.uv.x * 17.0) * 0.35;
+        float m = saturate((1 - r) * 1.6 - n * 0.7 * (0.4 + in.uv.y));
+        m = m * m * (3 - 2 * m);
+        float lit = 0.75 + 0.35 * q.y + 0.2 * (n - 0.5);
+        return float4(c * lit * m * a, m * a);
+    }
+    case 2: { // tracer
+        float core = saturate(1 - abs(q.x));
+        float along = saturate(q.y * 0.5 + 0.5);
+        float g = core * core * along * along * smoothstep(1.0, 0.85, q.y);
+        return float4(c * g * a + float3(1.5) * pow(core, 6.0) * along * a * 0.5, 0);
+    }
+    case 3: { // ring
+        float w = in.uv.x;
+        float g = saturate(1 - abs(r - (1 - w)) / w);
+        return float4(c * g * g * a, 0);
+    }
+    case 4: { // blob shadow / scorch
+        float n = in.uv.x > 0 ? vnoise(q * 3 + in.uv.x * 10) * 0.5 : 0;
+        float m = saturate(1 - r - n * 0.6); m = smoothstep(0.0, 0.8, m);
+        return float4(c * m * a, m * a);
+    }
+    case 5: { // gate pane
+        float2 e = 1 - abs(q);
+        float edge = min(e.x * in.uv.x, e.y);
+        float border = smoothstep(0.09, 0.0, edge);
+        float grad = mix(0.75, 0.3, q.y * 0.5 + 0.5);
+        float scan = 0.5 + 0.5 * sin((q.y * 6 - t * 3) );
+        float stripes = in.uv.y > 0.5 ? step(0.5, fract((q.x * in.uv.x + q.y) * 2.5 + t * 0.8)) * 0.18 : 0.0;
+        float chev = 0;
+        if (in.uv.z > 0.5) { // shootable: rising chevrons
+            float cy = fract(q.y * 1.5 - abs(q.x) * -0.6 * in.uv.x * 0.5 - t * 1.2);
+            chev = smoothstep(0.12, 0.0, abs(cy - 0.5)) * 0.35;
+        }
+        float body = grad * 0.75 + scan * 0.06 + stripes + chev;
+        float3 col = c * (body + border * 1.6) + in.uv.w * 0.8;
+        float alpha = saturate(body * 0.7 + border * 0.5) * a;
+        return float4(col * a, alpha * 0.75);
+    }
+    case 6: { // hazard lane telegraph. uv.x = progress, uv.y = aspect
+        float2 e = 1 - abs(q);
+        float edge = min(e.x, e.y * in.uv.y);
+        float border = smoothstep(0.08, 0.03, edge);
+        float fill = step(1 - (q.y * 0.5 + 0.5), in.uv.x);
+        float stripes = step(0.5, fract((q.x + q.y * in.uv.y) * 1.5 - t * 2));
+        float pulse = 0.75 + 0.25 * sin(t * 18);
+        float m = (0.22 + fill * 0.3 + stripes * 0.12) * pulse + border * 0.8;
+        m = saturate(m) * a;
+        return float4(c * m * (1.2 + border), m * 0.8);
+    }
+    case 7: { // glyph
+        float2 uv = mix(in.uv.xy, in.uv.zw, float2(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5));
+        float2 g = atlas.sample(ls, uv).rg;
+        float fill = smoothstep(0.3, 0.7, g.r);
+        float outl = smoothstep(0.25, 0.65, g.g);
+        if (in.ex.z < 0.5) return float4(float3(0.012, 0.014, 0.02) * outl * a, outl * a * 0.92);
+        float3 col = c * (0.9 + 0.2 * q.y);
+        return float4(col * fill * a, fill * a);
+    }
+    case 8: { // flat rect with optional rounding, uv.x = fill fraction
+        float m = step(q.x * 0.5 + 0.5, in.uv.x);
+        return float4(c * m * a, m * a);
+    }
+    case 9: { // fireball
+        float n = fbm(q * 2.5 + in.uv.x * 20 + float2(0, -in.uv.y * 2));
+        float m = saturate((1 - r) * 2.2 - n * (0.8 + in.uv.y * 1.6));
+        float heat = saturate(m * 1.3 - in.uv.y * 0.9);
+        float3 col = mix(float3(0.6, 0.08, 0.02), float3(3.5, 1.3, 0.25), saturate(heat * 1.6));
+        col = mix(col, float3(6, 4.5, 2.5), saturate(heat * 2 - 1.1));
+        float al = saturate(m * 1.5) * a;
+        return float4(col * c * al, al * 0.6);
+    }
+    case 10: { // star flash
+        float ang = atan2(q.y, q.x);
+        float sp = 0.55 + 0.45 * sin(ang * 5 + in.uv.x * 10);
+        float g = saturate(1 - r / sp); 
+        float core = saturate(1 - r * 2.2);
+        return float4((c * g * g * 1.5 + core * core * 2.0) * a, 0);
+    }
+    case 11: { // ground ring marker, solid-ish
+        float w = in.uv.x;
+        float g = smoothstep(w, w * 0.5, abs(r - (1 - w)));
+        float inner = saturate(1 - r) * in.uv.y;
+        float dashm = in.uv.z > 0 ? step(0.35, fract(atan2(q.y, q.x) / 6.2832 * in.uv.z + t * 0.3)) : 1;
+        float m = (g * dashm + inner * r * 1.5) * a;
+        return float4(c * m, m * 0.5);
+    }
+    case 12: { // cracks decal
+        float ang = atan2(q.y, q.x);
+        float n = vnoise(float2(ang * 3, r * 4) + in.uv.x);
+        float rays = abs(fract(ang * 1.6 + n * 0.8 + in.uv.x) - 0.5);
+        float m = smoothstep(0.06 * (1 - r) + 0.01, 0.0, rays) * step(r, 1.0);
+        m = max(m, smoothstep(0.45, 0.1, r + n * 0.2) * 0.8);
+        return float4(c * m * a, m * a);
+    }
+    case 13: { // light beam / pillar
+        float g = saturate(1 - abs(q.x)); g *= g;
+        float v = saturate(1 - (q.y * 0.5 + 0.5));
+        return float4(c * g * v * v * a, 0);
+    }
+    }
+    return float4(0);
+}
+
+// ---------------------------------------------------------------- post
+constexpr sampler pl(filter::linear, address::clamp_to_edge);
+
+fragment float4 bloomPre(FOut in [[stage_in]], texture2d<float> src [[texture(0)]]) {
+    float2 ts = 1.0 / float2(src.get_width(), src.get_height());
+    float3 c = src.sample(pl, in.uv + ts * float2(-1, -1)).rgb + src.sample(pl, in.uv + ts * float2(1, -1)).rgb
+             + src.sample(pl, in.uv + ts * float2(-1, 1)).rgb + src.sample(pl, in.uv + ts * float2(1, 1)).rgb;
+    c = min(c * 0.25, float3(20));
+    float b = max(c.r, max(c.g, c.b));
+    float k = saturate((b - 1.0) / 1.0);
+    return float4(c * k * k, 1);
+}
+fragment float4 bloomDown(FOut in [[stage_in]], texture2d<float> src [[texture(0)]]) {
+    float2 ts = 1.0 / float2(src.get_width(), src.get_height());
+    float3 c = src.sample(pl, in.uv).rgb * 4;
+    c += src.sample(pl, in.uv + ts * float2(-1, -1)).rgb + src.sample(pl, in.uv + ts * float2(1, -1)).rgb
+       + src.sample(pl, in.uv + ts * float2(-1, 1)).rgb + src.sample(pl, in.uv + ts * float2(1, 1)).rgb;
+    return float4(c / 8, 1);
+}
+fragment float4 bloomUp(FOut in [[stage_in]], texture2d<float> src [[texture(0)]]) {
+    float2 ts = 1.0 / float2(src.get_width(), src.get_height());
+    float3 c = 0;
+    c += src.sample(pl, in.uv + ts * float2(-1, 0)).rgb * 2 + src.sample(pl, in.uv + ts * float2(1, 0)).rgb * 2;
+    c += src.sample(pl, in.uv + ts * float2(0, -1)).rgb * 2 + src.sample(pl, in.uv + ts * float2(0, 1)).rgb * 2;
+    c += src.sample(pl, in.uv + ts * float2(-1, -1)).rgb + src.sample(pl, in.uv + ts * float2(1, -1)).rgb;
+    c += src.sample(pl, in.uv + ts * float2(-1, 1)).rgb + src.sample(pl, in.uv + ts * float2(1, 1)).rgb;
+    return float4(c / 12, 1);
+}
+
+float3 aces(float3 x) { return saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)); }
+
+fragment float4 compositeFS(FOut in [[stage_in]], texture2d<float> src [[texture(0)]], texture2d<float> bloom [[texture(1)]],
+                            constant float4& post [[buffer(0)]]) {
+    // post: x exposure, y bloom, z damage vignette, w flash
+    float3 c = src.sample(pl, in.uv).rgb + bloom.sample(pl, in.uv).rgb * post.y;
+    c *= post.x;
+    c = aces(c);
+    float l = dot(c, float3(0.299, 0.587, 0.114));
+    c = mix(float3(l), c, 1.12);
+    float2 d = in.uv - 0.5;
+    float v = dot(d, d);
+    c *= 1 - v * 0.55;
+    c = mix(c, float3(0.8, 0.02, 0.02), saturate(post.z * smoothstep(0.08, 0.5, v)));
+    c += post.w;
+    return float4(c, 1);
+}
