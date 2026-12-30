@@ -186,52 +186,6 @@ def weld(V, T, eps=1e-5):
     return V[idx], T2[ok], idx, ok
 
 
-def subdivide(V, F, levels=1):
-    """Catmull-Clark subdivision of a polygon mesh (F: list of index tuples). Returns (V, quads)."""
-    V = [np.asarray(v, float) for v in V]
-    F = [tuple(f) for f in F]
-    for _ in range(levels):
-        fp = [sum(V[i] for i in f) / len(f) for f in F]
-        edges, vf, ve = {}, [[] for _ in V], [[] for _ in V]
-        for fi, f in enumerate(F):
-            for k, i in enumerate(f):
-                j = f[(k + 1) % len(f)]
-                edges.setdefault((min(i, j), max(i, j)), []).append(fi)
-                vf[i].append(fi)
-        nv = list(V)
-        eidx, bnd = {}, [[] for _ in V]
-        for (i, j), fs in edges.items():
-            ve[i].append((i, j)); ve[j].append((i, j))
-            mid = (V[i] + V[j]) / 2
-            if len(fs) == 2:
-                mid = (V[i] + V[j] + fp[fs[0]] + fp[fs[1]]) / 4
-            else:
-                bnd[i].append(j); bnd[j].append(i)
-            eidx[(i, j)] = len(nv)
-            nv.append(mid)
-        for i in range(len(V)):
-            if not vf[i]:
-                continue
-            if bnd[i]:
-                if len(bnd[i]) == 2:
-                    nv[i] = V[i] * 0.75 + (V[bnd[i][0]] + V[bnd[i][1]]) * 0.125
-                continue
-            n = len(vf[i])
-            f_ = sum(fp[k] for k in vf[i]) / n
-            r_ = sum((V[a] + V[b]) / 2 for a, b in ve[i]) / len(ve[i])
-            nv[i] = (f_ + 2 * r_ + (n - 3) * V[i]) / n
-        base = len(nv)
-        nv += fp
-        NF = []
-        for fi, f in enumerate(F):
-            m = len(f)
-            for k in range(m):
-                a, b, c = f[k - 1], f[k], f[(k + 1) % m]
-                NF.append((b, eidx[(min(b, c), max(b, c))], base + fi, eidx[(min(a, b), max(a, b))]))
-        V, F = nv, NF
-    return np.array(V), F
-
-
 def relax(V, T, iters=2, amt=0.5):
     """Taubin smoothing that keeps volume."""
     E = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]])
@@ -417,11 +371,18 @@ class Sculpt:
         """First surface point along a ray."""
         o, d = np.asarray(o, float), unit(d)
         t = 0.0
-        for _ in range(200):
+        adds = [o_ for o_ in self.ops if not o_[4]]
+        lo = np.min([a[1] for a in adds], 0) - self.res
+        hi = np.max([a[2] for a in adds], 0) + self.res
+        with np.errstate(divide='ignore', invalid='ignore'):
+            ta, tb = (lo - o) / d, (hi - o) / d
+        enter = np.nanmax(np.minimum(ta, tb))
+        t = max(0.0, float(enter))
+        for _ in range(400):
             s = self.dist((o + d * t)[None])[0]
             if s < self.res * 0.05:
                 break
-            t += max(s * 0.8, self.res * 0.05)
+            t += max(min(s, self.res * 2) * 0.8, self.res * 0.05)
             if t > maxd:
                 break
         return o + d * t
@@ -703,12 +664,6 @@ class Model:
     def deform(self, fn, since=0):
         for ch in self.chunks[since:]:
             ch.V = fn(ch.V.copy())
-
-    def _xf(self, pos, rot, scale=(1, 1, 1)):
-        return xform(pos, rot, scale)
-
-    def _fin(self, bm, mat, xf, smooth=40):
-        self._bm(bm, mat, xf, smooth, closed=False)
 
     def _bm(self, bm, mat, xf, smooth=40, **kw):
         bmesh.ops.triangulate(bm, faces=bm.faces[:], quad_method='BEAUTY', ngon_method='BEAUTY')
@@ -1130,38 +1085,12 @@ class Model:
         self.shell(mat, R, thick, out=R - C[:, None])
         return R
 
-    def cage(self, mat, V, F, levels=1, smooth=180):
-        """Subdivision-surface solid from a coarse control cage."""
-        V, F = subdivide(V, F, levels)
-        self.emit(V, tris_of(F), mat, smooth)
-
-    def blob(self, mat, pos, size, rot=(0, 0, 0), levels=2, taper=(1, 1)):
-        """Subdivided box: a soft pillow or muscle mass."""
-        h = np.asarray(size, float) / 2 * (1.18 if levels else 1)
-        V = []
-        for x in (-1, 1):
-            for y in (-1, 1):
-                for z in (-1, 1):
-                    sx, sz = (taper if y > 0 else (1, 1))
-                    V.append((x * h[0] * sx, y * h[1], z * h[2] * sz))
-        F = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
-        with self.at(pos, rot):
-            self.cage(mat, V, F, levels)
-
     def sculpt(self, mat, s, target=None, offset=0.0, fmat=None, mesh=None):
         V, T = mesh if mesh is not None else s.mesh(target, offset)
         N = s.grad(V)
         fm = None if fmat is None else fmat(V[T].mean(1))
         self.emit(V, T, mat, 180, N=N, fmat=fm)
         return V, T
-
-    def drape(self, mat, s, grid, thick=0.03, off=0.04, col=None, inner=None):
-        """Project a grid of points onto a sculpt and skin it as a garment or plate."""
-        G = np.asarray(grid, float)
-        P = s.project(G.reshape(-1, 3), off + thick, 6)
-        N = s.grad(P)
-        self.shell(mat, P.reshape(G.shape), thick, out=N, col=col, inner=inner)
-        return P.reshape(G.shape)
 
     def strap(self, mat, pts, w, t=0.02, ref=(0, 0, -1), sub=1, normals=None):
         """Flat strap along a path; `ref` (or per-point normals) is the outward direction."""

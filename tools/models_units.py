@@ -1,8 +1,7 @@
 """Support units: the Bulldog light tank and Sgt. Volt."""
 import math
 import numpy as np
-from meshkit import (Model, M, hexc, shade, mix, lerp, add, bez, sag, unit, spline, fbm, sstep,
-                     octo, sect, NONE, METAL, RUST, FABRIC, WOOD, SKIN, LEATHER, CAMO)
+from meshkit import Model, M, lerp, add, octo, sect, METAL, FABRIC, LEATHER
 from models_props import star
 
 
