@@ -76,6 +76,10 @@ public struct Rules: Codable {
     public var scorePerDodge: Int
     public var dodgeBoost: Float
     public var dodgeBoostTime: Float
+    /// How strongly shots from the flanks converge on the squad's centre line (0 = parallel).
+    public var aimConverge: Float?
+    /// Sideways reach of shots when firing into a horde with no structure in line.
+    public var hordeFan: Float?
 }
 
 public enum WeaponKind: String, Codable { case bullet, rocket }
@@ -94,6 +98,11 @@ public struct WeaponDef: Codable {
     public var maxStreams: Float
     public var structureMultiplier: Float
     public var levelBonus: Float
+    /// Radius of the small burst a bullet makes on impact, so dense crowds fall in clumps.
+    public var cleave: Float?
+    /// How much more a weapon is worth against crowds than its single-target damage suggests.
+    /// Used by autoplay bots and by the end-of-stage score.
+    public var crowdValue: Float?
 
     public var dps: Float { damage * fireRate }
 }
@@ -109,6 +118,8 @@ public struct EnemyDef: Codable {
     public var radius: Float
     public var homing: Float
     public var cost: Int
+    /// Fractional soldiers lost on contact. Overrides `cost` when present.
+    public var bite: Float?
     public var mass: Float
     public var weave: Float?
     public var blastRadius: Float?
@@ -154,7 +165,12 @@ public struct StageEvent: Codable {
     public var width: Float?
     public var depth: Float?
     public var hpScale: Float?
+    public var biteScale: Float?
     public var boss: String?
+    /// Boss only: the squad size its drops and escort bites are priced for.
+    public var squad: Float?
+    /// Barrels sharing a group are one choice: breaking any of them forfeits the rest.
+    public var group: Int?
 }
 
 public struct StageDef: Codable {
@@ -207,5 +223,9 @@ public struct BossDef: Codable {
     public var armRadius: Float?
     public var armBreakDamage: Float?
     public var summonScale: Float?
+    public var summonBite: Float?
+    /// Horde that streams in around the boss throughout the fight.
+    public var escort: String?
+    public var escortPerSecond: Float?
     public var phases: [PhaseDef]
 }

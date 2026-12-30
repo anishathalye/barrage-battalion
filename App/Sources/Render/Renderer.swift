@@ -135,7 +135,7 @@ final class Renderer {
         roadPSO = pso("groundVS", "roadFS", hf, samples: smp, depth: true)
         waterPSO = pso("groundVS", "waterFS", hf, samples: smp, depth: true)
         spritePSO = pso("spriteVS", "spriteFS", hf, samples: smp, depth: true, blend: 1)
-        textPSO = spritePSO
+        textPSO = pso("spriteVS", "spriteFS", .bgra8Unorm_srgb, blend: 1)
         prePSO = pso("fullVS", "bloomPre", hf)
         downPSO = pso("fullVS", "bloomDown", hf)
         upPSO = pso("fullVS", "bloomUp", hf, blend: 2)
@@ -235,7 +235,7 @@ final class Renderer {
             sn += c
             return (o, c)
         }
-        let rDecal = upload(frame.decals), rAlpha = upload(frame.alpha), rAdd = upload(frame.add), rText = upload(frame.text)
+        let rText = upload(frame.text), rDecal = upload(frame.decals), rAlpha = upload(frame.alpha), rAdd = upload(frame.add)
 
         var u = frame.u
         u.params.w = 1 / 2048
@@ -303,8 +303,6 @@ final class Renderer {
                 e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: r.1)
             }
             sprites(rDecal); sprites(rAlpha); sprites(rAdd)
-            e.setDepthStencilState(depthNone)
-            sprites(rText)
             e.endEncoding()
         }
 
@@ -322,6 +320,15 @@ final class Renderer {
                 e.setFragmentBytes(&post, length: 16, index: 0)
             }
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            if extra != nil && rText.1 > 0 {
+                // World text goes on after tone mapping so it stays crisp over explosions.
+                e.setRenderPipelineState(textPSO)
+                e.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 2)
+                e.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 2)
+                e.setFragmentTexture(font.texture, index: 1)
+                e.setVertexBuffer(sbuf, offset: rText.0 * sstride, index: 1)
+                e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: rText.1)
+            }
             e.endEncoding()
         }
         pass(bloom[0], prePSO, hdr!)

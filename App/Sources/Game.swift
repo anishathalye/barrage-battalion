@@ -129,7 +129,7 @@ final class Game: NSObject, MTKViewDelegate {
             while sim.time < skip && sim.outcome == .running { b.update(sim); sim.step() }
             sim.recordEvents = true
             scene.reset(sim)
-            scene.zoom = sat(Float(sim.soldiers.count) / 100)
+            scene.zoom = scene.targetZoom
             let (p, t) = scene.camTarget(); scene.camPos = p; scene.camAt = t
             if sim.inBossFight, let bs = sim.boss { model.bossName = content.bosses[bs.def].name }
             model.banner = nil
@@ -204,7 +204,7 @@ final class Game: NSObject, MTKViewDelegate {
         bannerT = time
     }
     private func showHint(_ key: String, _ s: String, _ time: Float = 3.2) {
-        guard !shownHints.contains(key) else { return }
+        guard !shownHints.contains(key), autoplay == nil || key == "start" else { return }
         shownHints.insert(key)
         model.hint = s; hintT = time
     }
@@ -266,7 +266,7 @@ final class Game: NSObject, MTKViewDelegate {
         scene.update(dt, realDt: real)
 
         if model.screen == .menu {
-            if sim.outcome != .running || sim.time > 75 { endT += real; if endT > 2.5 { startAttract() } }
+            if sim.time > 60 { startAttract() } else if sim.outcome != .running { endT += real; if endT > 2.5 { startAttract() } }
             return
         }
         guard playing else { return }
@@ -277,7 +277,7 @@ final class Game: NSObject, MTKViewDelegate {
         if hudT <= 0 {
             hudT = 0.15
             if abs(model.progress - sim.progress) > 0.004 { model.progress = sim.progress }
-            let s = sim.streak >= 25 ? sim.streak / 5 * 5 : 0
+            let s = sim.streak >= 100 ? sim.streak / 10 * 10 : 0
             if s != model.streak { model.streak = s }
             contextualHints()
             let c = Float(sim.count)
@@ -299,7 +299,7 @@ final class Game: NSObject, MTKViewDelegate {
         for g in sim.gates where g.shootable && g.value < 0 && g.z - sim.squadZ < 32 && !g.used {
             showHint("deep", "Keep firing at the red gate to raise its number")
         }
-        if sim.barrels.contains(where: { $0.style == .bomb && $0.z - sim.squadZ < 32 }) { showHint("bomb", "Shoot bomb barrels inside the horde") }
+        if sim.barrels.contains(where: { $0.style == .bomb && $0.z - sim.squadZ < 32 }) { showHint("bomb", "Shoot bomb barrels to set off a chain reaction") }
         if sim.enemies.contains(where: { content.enemies[$0.def].behavior == .bloater && $0.z - sim.squadZ < 32 }) {
             showHint("bloat", "Bloaters explode. Pop them in the crowd")
         }
@@ -357,6 +357,7 @@ final class Game: NSObject, MTKViewDelegate {
             case let .barrelBroken(b):
                 audio.play(b.style == .tires ? "tires" : "drum", vol: 0.5, pan: b.x / 8)
                 if b.style != .bomb { audio.play("powerup", vol: 0.6, delay: 0.1); haptics.success() }
+            case .barrelForfeited: break
             case .barrelCrash:
                 audio.play("crash", vol: 0.45); haptics.slam()
             case let .gateTick(id, _, x, _):

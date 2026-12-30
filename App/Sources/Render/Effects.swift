@@ -42,6 +42,7 @@ struct FloatText {
     var h: Float
     var t: Float = 0
     var life: Float = 1
+    var follow = false
 }
 
 struct Decal {
@@ -56,6 +57,7 @@ final class Effects {
     var decals: [Decal] = []
     var rng = FXRandom()
     var shake: Float = 0
+    var anchor = V3()
     let shard: Mesh, chunk: Mesh, casing: Mesh, tire: Mesh
 
     init(_ r: Renderer) {
@@ -99,37 +101,42 @@ final class Effects {
         }
     }
     func text(_ s: String, _ p: V3, _ c: V3, h: Float = 1.4, life: Float = 1.1) {
-        if texts.count > 12 { texts.removeFirst() }
+        if texts.count > 10 { texts.removeFirst() }
         texts.append(FloatText(s: s, p: p, c: c, h: h, life: life))
+    }
+    /// Callout that rides along with the squad. `off` is relative to `anchor`.
+    func callout(_ s: String, _ off: V3, _ c: V3, h: Float = 1.2, life: Float = 1.1) {
+        texts.removeAll { $0.follow && abs($0.p.z - off.z) < 0.5 && abs($0.p.x - off.x) < 0.5 }
+        texts.append(FloatText(s: s, p: off, c: c, h: h, life: life, follow: true))
     }
 
     func explosion(_ p: V3, r: Float, big: Bool) {
-        let k: Float = big ? 1.4 : 0.8
+        let k: Float = big ? 1.0 : 0.7
         let c = p + V3(0, 0.6, 0)
-        glow(c, V3(4, 2, 0.6), r * 1.6 * k, 0.25)
-        add(Particle(p: V3(p.x, 0.08, p.z), v: .zero, life: 0.35, max: 0.35, s0: r * 2, s1: r * 2.4, c: V3(2.5, 1.1, 0.3), a: 0.8, shape: .glow, ground: true))
-        let n = big ? 9 : 4
+        glow(c, V3(2.5, 1.1, 0.3), r * 1.3 * k, 0.2)
+        add(Particle(p: V3(p.x, 0.08, p.z), v: .zero, life: 0.3, max: 0.3, s0: r * 1.6, s1: r * 2, c: V3(1.8, 0.7, 0.15), a: 0.7, shape: .glow, ground: true))
+        let n = big ? 8 : 3
         for _ in 0..<n {
-            let l = rng.r(0.35, 0.6) * (big ? 1.4 : 1)
+            let l = rng.r(0.3, 0.5) * (big ? 1.5 : 1)
             let d = rng.dir()
             add(Particle(p: c + d * r * 0.3, v: V3(d.x, abs(d.y) + 0.3, d.z) * r * 1.6, life: l, max: l, s0: r * 0.45, s1: r * 0.85 * k,
                          c: V3(1, 1, 1), a: 1, shape: .fire, drag: 3, rot: rng.r(0, 6), spin: rng.r(-2, 2), seed: rng.f(), additive: false))
         }
-        smoke(c + V3(0, 0.5, 0), big ? 6 : 2, c: V3(0.16, 0.15, 0.15), size: r * 0.6, life: big ? 1.8 : 1.0, a: 0.55, spread: r, rise: 2.5)
-        sparks(c, big ? 16 : 5, V3(5, 2.2, 0.5), speed: big ? 14 : 9, life: 0.5)
-        ring(V3(p.x, 0.1, p.z), V3(2, 1.2, 0.6), r * 0.3, r * 1.5, 0.3, w: 0.12)
-        if big || rng.f() < 0.3 { decal(p, r: r * 0.9, crack: false) }
+        smoke(c + V3(0, 0.5, 0), big ? 5 : 1, c: V3(0.16, 0.15, 0.15), size: r * 0.5, life: big ? 1.4 : 0.7, a: 0.4, spread: r, rise: 2.5)
+        sparks(c, big ? 16 : 4, V3(4, 1.8, 0.4), speed: big ? 14 : 9, life: 0.4)
+        if big { ring(V3(p.x, 0.1, p.z), V3(2, 1.0, 0.4), r * 0.3, r * 1.4, 0.35, w: 0.12) }
+        if big || rng.f() < 0.15 { decal(p, r: r * 0.8, crack: false) }
         if big { chunks(c, 8, V3(0.08, 0.08, 0.08), speed: 8) }
         shake = min(1.2, shake + (big ? 0.35 : 0.04))
     }
 
     func decal(_ p: V3, r: Float, crack: Bool) {
-        if decals.count > 40 { decals.removeFirst() }
-        decals.append(Decal(p: V3(p.x, 0.03, p.z), r: r, t: 0, life: crack ? 12 : 6, seed: rng.r(0.1, 9), crack: crack))
+        if decals.count > 20 { decals.removeFirst() }
+        decals.append(Decal(p: V3(p.x, 0.03, p.z), r: r, t: 0, life: crack ? 8 : 4, seed: rng.r(0.1, 9), crack: crack))
     }
 
     func corpse(_ m: Mesh, _ p: V3, yaw: Float, scale: Float, force: Float, tint: V3, back: Float) {
-        if corpses.count > 90 { corpses.removeFirst() }
+        if corpses.count > 70 { corpses.removeFirst() }
         let f = min(force, 8)
         let v = V3(rng.r(-1.5, 1.5) * (1 + f * 0.3), 2.5 + f * 1.1 + rng.r(0, 1.5), back * (2 + f * 1.2 + rng.r(0, 2)))
         corpses.append(Corpse(mesh: m, p: p, v: v, yaw: yaw, tilt: 0, tiltV: (5 + f * 1.5) * ((back * cos(yaw)) < 0 ? 1 : -1),
@@ -185,7 +192,7 @@ final class Effects {
             }
             corpses[j] = c
         }
-        corpses.removeAll { $0.t > 2.2 }
+        corpses.removeAll { $0.t > 1.4 }
         for j in texts.indices { texts[j].t += dt }
         texts.removeAll { $0.t > $0.life }
         for j in decals.indices { decals[j].t += dt }
@@ -195,8 +202,8 @@ final class Effects {
     func draw(_ f: Frame, font: GlyphAtlas) {
         for d in decals {
             let a = sat((d.life - d.t) / 2)
-            if d.crack { f.decals.append(Frame.ground(d.p, d.r, d.r, V3(0.01, 0.01, 0.01), 0.85 * a, .crack, uv: V4(d.seed, 0, 0, 0))) }
-            else { f.decals.append(Frame.ground(d.p, d.r, d.r, V3(0.01, 0.01, 0.01), 0.6 * a, .blob, uv: V4(d.seed, 0, 0, 0))) }
+            if d.crack { f.decals.append(Frame.ground(d.p, d.r, d.r, V3(0.01, 0.01, 0.01), 0.6 * a, .crack, uv: V4(d.seed, 0, 0, 0))) }
+            else { f.decals.append(Frame.ground(d.p, d.r, d.r, V3(0.01, 0.01, 0.01), 0.4 * a, .blob, uv: V4(d.seed, 0, 0, 0))) }
         }
         for q in parts {
             let t = 1 - q.life / q.max
@@ -224,18 +231,24 @@ final class Effects {
             d.mesh.batch.append(inst)
         }
         for c in corpses {
-            let sink = sat((c.t - 1.6) / 0.6)
+            let sink = sat((c.t - 1.0) / 0.4)
             let q = simd_quatf(angle: c.yaw, axis: V3(0, 1, 0)) * simd_quatf(angle: c.tilt, axis: V3(1, 0, 0)) * simd_quatf(angle: c.roll, axis: V3(0, 0, 1))
             let s = c.scale * (1 - sink * 0.6)
             var inst = Instance(c.p + V3(0, 0.15 * sat(abs(c.tilt)) - sink * 0.3, 0), rot: q, scale: V3(s, s, s))
-            inst.tint = V4(c.tint * (1 - 0.4 * sat(c.t * 2)), max(0, 0.8 - c.t * 8))
+            inst.tint = V4(c.tint * (1 - 0.4 * sat(c.t * 2)), max(0, 0.5 - c.t * 6))
             inst.anim = V4(c.phase + (c.landed ? 0 : c.t * 14), 1, 5, 1)
             c.mesh.batch.append(inst)
         }
         for t in texts {
             let k = t.t / t.life
             let pop = easeOutBack(t.t / 0.25)
-            font.draw(t.s, at: t.p + V3(0, easeOut(k) * 1.6, 0), h: t.h * pop, color: t.c, alpha: sat((1 - k) * 3), into: &f.text)
+            var p = t.p + V3(0, easeOut(k) * 1.2, 0)
+            if t.follow {
+                p = anchor + t.p + V3(0, easeOut(k) * 0.5, 0)
+                let lim = max(0, 5.2 - font.width(t.s, t.h) / 2)
+                p.x = max(-lim, min(lim, p.x))
+            }
+            font.draw(t.s, at: p, h: t.h * pop, color: t.c, alpha: sat((1 - k) * 3), into: &f.text)
         }
     }
 }

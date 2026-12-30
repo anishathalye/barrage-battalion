@@ -148,8 +148,8 @@ float shadowAt(float3 wp, float3 n, constant Uniforms& u, depth2d<float> sm) {
 
 float3 skyGrad(float3 d, constant Uniforms& u) {
     float h = saturate(d.y);
-    float3 zen = u.skyColor.rgb * float3(0.45, 0.7, 1.25);
-    float3 col = mix(u.fogColor.rgb, zen, pow(h, 0.55));
+    float3 zen = u.skyColor.rgb * float3(0.3, 0.55, 1.1);
+    float3 col = mix(u.fogColor.rgb, zen, pow(saturate(h * 1.6), 0.6));
     float sd = saturate(dot(d, u.sunDir.xyz));
     col += u.sunColor.rgb * (pow(sd, 8.0) * 0.12 + pow(sd, 64.0) * 0.3);
     return col;
@@ -158,7 +158,7 @@ float3 skyGrad(float3 d, constant Uniforms& u) {
 float3 applyFog(float3 col, float3 wp, constant Uniforms& u) {
     float3 v = wp - u.camPos.xyz;
     float d = length(v);
-    float f = 1 - exp(-max(0.0, d - 30.0) * u.fogColor.w);
+    float f = 1 - exp(-max(0.0, d - 45.0) * u.fogColor.w);
     float3 fc = skyGrad(normalize(float3(v.x, max(v.y, 0.0) * 0.3 + 0.01, v.z)), u);
     return mix(col, fc, saturate(f));
 }
@@ -217,7 +217,7 @@ vertex MOut meshVS(uint vid [[vertex_id]], uint iid [[instance_id]],
     if (tinted) c *= ins.tint.rgb; else c *= mix(float3(1), ins.tint.rgb, ins.anim.z > 0.5 ? 1.0 : 0.0);
     o.col = float4(c, float(v.col.a) / 255.0);
     o.mat = float3(float(v.mat.x) / 255.0, float(v.mat.y) / 255.0, float(v.mat.w) / 255.0);
-    o.fx = float4(ins.tint.a, ins.ext.x, 0, 0);
+    o.fx = float4(ins.tint.a, ins.ext.x, ins.anim.z > 0.5 ? 1.0 : 0.0, p.y);
     return o;
 }
 
@@ -227,11 +227,16 @@ fragment float4 meshFS(MOut in [[stage_in]], bool front [[front_facing]], consta
     if (!front) n = -n;
     float sh = shadowAt(in.wp, n, u, sm);
     float3 col = shade(in.col.rgb, n, in.wp, in.mat.x, in.mat.y, in.mat.z, sh, u);
-    col = mix(col, in.col.rgb * 3.0, in.col.a);
     float3 v = normalize(u.camPos.xyz - in.wp);
+    if (in.fx.z > 0.5) {
+        // Characters get a soft camera-side fill and darker feet so they read against the road.
+        col += in.col.rgb * saturate(dot(n, v)) * 0.45;
+        col *= mix(0.7, 1.1, saturate(in.fx.w / 1.3));
+    }
+    col = mix(col, in.col.rgb * 2.5, in.col.a);
     float rim = pow(1 - saturate(dot(n, v)), 3.0);
-    col += rim * in.fx.y * (in.col.rgb + 0.25) * 1.5;
-    col = mix(col, float3(2.2, 2.1, 2.0), in.fx.x);
+    col += rim * in.fx.y * (in.col.rgb * 1.2 + 0.12) * 1.4;
+    col = mix(col, float3(1.6, 1.4, 1.2), in.fx.x);
     return float4(applyFog(col, in.wp, u), 1);
 }
 
@@ -291,7 +296,7 @@ fragment float4 roadFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]],
     float big = fbm(p * 0.18);
     float mid = vnoise(p * 1.7);
     float fine = vnoise(p * 23.0) * 0.6 + vnoise(p * 51.0) * 0.4;
-    float3 alb = float3(0.105, 0.108, 0.115) * (0.8 + 0.4 * big) * (0.92 + 0.16 * mid);
+    float3 alb = float3(0.095, 0.095, 0.1) * (0.8 + 0.4 * big) * (0.92 + 0.16 * mid);
     alb *= 1 + (fine - 0.5) * 0.5 * detail;
     // wheel wear in each lane
     float lane = fract((p.x + 5.5) / 2.75) - 0.5;
@@ -305,7 +310,7 @@ fragment float4 roadFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]],
     // cracks
     float cr = abs(vnoise(p * 0.9 + 3.0) - 0.5);
     float crack = (1 - smoothstep(0.0, 0.012, cr)) * smoothstep(0.55, 0.7, vnoise(p * 0.21 + 9.0));
-    alb *= 1 - crack * 0.6 * detail;
+    alb *= 1 - crack * 0.25 * detail;
     // expansion joints
     float joint = band(fract(p.y / 40.0) * 40.0, 20.0, 0.08, max(fwidth(p.y), 0.01));
     // markings
@@ -321,7 +326,7 @@ fragment float4 roadFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]],
     float3 n = normalize(float3((fine - 0.5) * 0.12 * detail, 1, (mid - 0.5) * 0.05));
     float ao = 1 - 0.45 * smoothstep(4.6, 5.6, abs(p.x));
     float sh = shadowAt(in.wp, float3(0, 1, 0), u, sm);
-    float rough = mix(0.85, 0.6, wear);
+    float rough = mix(0.95, 0.8, wear);
     float3 col = shade(alb, n, in.wp, rough, 0, ao, sh, u);
     return float4(applyFog(col, in.wp, u), 1);
 }
@@ -340,8 +345,8 @@ fragment float4 waterFS(GOut in [[stage_in]], constant Uniforms& u [[buffer(2)]]
     float hz = vnoise(q + o1 + float2(0, e)) + 0.5 * vnoise((q + float2(0, e)) * 2.7 + o2);
     float3 n = normalize(float3((h0 - hx) * 0.9 * fade, 1, (h0 - hz) * 0.9 * fade));
     float3 r = reflect(-v, n); r.y = abs(r.y);
-    float fr = 0.03 + 0.97 * pow(1 - saturate(dot(n, v)), 5.0);
-    float3 deep = float3(0.02, 0.09, 0.13) * (u.skyColor.rgb + 0.4);
+    float fr = 0.03 + 0.6 * pow(1 - saturate(dot(n, v)), 5.0);
+    float3 deep = float3(0.015, 0.1, 0.16) * (u.skyColor.rgb + 0.5);
     float3 col = mix(deep, skyGrad(r, u), fr);
     col += u.sunColor.rgb * pow(saturate(dot(r, u.sunDir.xyz)), 300.0) * 3;
     // shadow of the deck on the water
@@ -420,8 +425,9 @@ fragment float4 spriteFS(SOut in [[stage_in]], constant Uniforms& u [[buffer(2)]
     case 2: { // tracer
         float core = saturate(1 - abs(q.x));
         float along = saturate(q.y * 0.5 + 0.5);
-        float g = core * core * along * along * smoothstep(1.0, 0.85, q.y);
-        return float4(c * g * a + float3(1.5) * pow(core, 6.0) * along * a * 0.5, 0);
+        float g = smoothstep(0.0, 0.8, core) * (along * along * 0.8 + along * 0.2) * smoothstep(1.0, 0.8, q.y);
+        float hot = smoothstep(0.55, 1.0, core) * along * along;
+        return float4((c * g + float3(1.2, 1.0, 0.7) * hot * 0.6) * a, g * a * 0.35);
     }
     case 3: { // ring
         float w = in.uv.x;
@@ -437,7 +443,7 @@ fragment float4 spriteFS(SOut in [[stage_in]], constant Uniforms& u [[buffer(2)]
         float2 e = 1 - abs(q);
         float edge = min(e.x * in.uv.x, e.y);
         float border = smoothstep(0.09, 0.0, edge);
-        float grad = mix(0.75, 0.3, q.y * 0.5 + 0.5);
+        float grad = mix(0.8, 0.45, q.y * 0.5 + 0.5);
         float scan = 0.5 + 0.5 * sin((q.y * 6 - t * 3) );
         float stripes = in.uv.y > 0.5 ? step(0.5, fract((q.x * in.uv.x + q.y) * 2.5 + t * 0.8)) * 0.18 : 0.0;
         float chev = 0;
@@ -446,9 +452,9 @@ fragment float4 spriteFS(SOut in [[stage_in]], constant Uniforms& u [[buffer(2)]
             chev = smoothstep(0.12, 0.0, abs(cy - 0.5)) * 0.35;
         }
         float body = grad * 0.75 + scan * 0.06 + stripes + chev;
-        float3 col = c * (body + border * 1.6) + in.uv.w * 0.8;
-        float alpha = saturate(body * 0.7 + border * 0.5) * a;
-        return float4(col * a, alpha * 0.75);
+        float3 col = c * (body * 1.1 + border * 1.4) + in.uv.w * 0.5;
+        float alpha = saturate(body * 0.85 + border * 0.5) * a;
+        return float4(col * a, alpha * 0.85);
     }
     case 6: { // hazard lane telegraph. uv.x = progress, uv.y = aspect
         float2 e = 1 - abs(q);
@@ -457,7 +463,7 @@ fragment float4 spriteFS(SOut in [[stage_in]], constant Uniforms& u [[buffer(2)]
         float fill = step(1 - (q.y * 0.5 + 0.5), in.uv.x);
         float stripes = step(0.5, fract((q.x + q.y * in.uv.y) * 1.5 - t * 2));
         float pulse = 0.75 + 0.25 * sin(t * 18);
-        float m = (0.22 + fill * 0.3 + stripes * 0.12) * pulse + border * 0.8;
+        float m = (0.3 + fill * 0.35 + stripes * 0.12) * pulse + border * 0.8;
         m = saturate(m) * a;
         return float4(c * m * (1.2 + border), m * 0.8);
     }
@@ -467,7 +473,7 @@ fragment float4 spriteFS(SOut in [[stage_in]], constant Uniforms& u [[buffer(2)]
         float fill = smoothstep(0.3, 0.7, g.r);
         float outl = smoothstep(0.25, 0.65, g.g);
         if (in.ex.z < 0.5) return float4(float3(0.012, 0.014, 0.02) * outl * a, outl * a * 0.92);
-        float3 col = c * (0.9 + 0.2 * q.y);
+        float3 col = saturate(c) * (0.92 + 0.16 * q.y);
         return float4(col * fill * a, fill * a);
     }
     case 8: { // flat rect with optional rounding, uv.x = fill fraction
@@ -478,10 +484,10 @@ fragment float4 spriteFS(SOut in [[stage_in]], constant Uniforms& u [[buffer(2)]
         float n = fbm(q * 2.5 + in.uv.x * 20 + float2(0, -in.uv.y * 2));
         float m = saturate((1 - r) * 2.2 - n * (0.8 + in.uv.y * 1.6));
         float heat = saturate(m * 1.3 - in.uv.y * 0.9);
-        float3 col = mix(float3(0.6, 0.08, 0.02), float3(3.5, 1.3, 0.25), saturate(heat * 1.6));
-        col = mix(col, float3(6, 4.5, 2.5), saturate(heat * 2 - 1.1));
+        float3 col = mix(float3(0.5, 0.07, 0.02), float3(2.4, 0.8, 0.12), saturate(heat * 1.6));
+        col = mix(col, float3(3.2, 2.2, 0.9), saturate(heat * 2 - 1.2));
         float al = saturate(m * 1.5) * a;
-        return float4(col * c * al, al * 0.6);
+        return float4(col * c * al, al * 0.85);
     }
     case 10: { // star flash
         float ang = atan2(q.y, q.x);
@@ -522,9 +528,9 @@ fragment float4 bloomPre(FOut in [[stage_in]], texture2d<float> src [[texture(0)
     float2 ts = 1.0 / float2(src.get_width(), src.get_height());
     float3 c = src.sample(pl, in.uv + ts * float2(-1, -1)).rgb + src.sample(pl, in.uv + ts * float2(1, -1)).rgb
              + src.sample(pl, in.uv + ts * float2(-1, 1)).rgb + src.sample(pl, in.uv + ts * float2(1, 1)).rgb;
-    c = min(c * 0.25, float3(20));
+    c = min(c * 0.25, float3(8));
     float b = max(c.r, max(c.g, c.b));
-    float k = saturate((b - 1.0) / 1.0);
+    float k = saturate((b - 1.2) / 1.5);
     return float4(c * k * k, 1);
 }
 fragment float4 bloomDown(FOut in [[stage_in]], texture2d<float> src [[texture(0)]]) {
@@ -551,12 +557,15 @@ fragment float4 compositeFS(FOut in [[stage_in]], texture2d<float> src [[texture
     // post: x exposure, y bloom, z damage vignette, w flash
     float3 c = src.sample(pl, in.uv).rgb + bloom.sample(pl, in.uv).rgb * post.y;
     c *= post.x;
-    c = aces(c);
+    // ACES desaturates highlights; blend in a hue-preserving curve to keep colors punchy.
+    float mx = max(c.r, max(c.g, c.b));
+    float3 hp = c * (aces(float3(mx)).r / max(mx, 1e-4));
+    c = mix(aces(c), hp, 0.5);
     float l = dot(c, float3(0.299, 0.587, 0.114));
-    c = mix(float3(l), c, 1.12);
+    c = max(mix(float3(l), c, 1.2), 0.0);
     float2 d = in.uv - 0.5;
     float v = dot(d, d);
-    c *= 1 - v * 0.55;
+    c *= 1 - v * 0.7;
     c = mix(c, float3(0.8, 0.02, 0.02), saturate(post.z * smoothstep(0.08, 0.5, v)));
     c += post.w;
     return float4(c, 1);

@@ -2,68 +2,75 @@
  "rules": {
   "tickRate": 60,
   "roadHalfWidth": 5.5,
-  "advanceSpeed": 7.0,
-  "steerSpeed": 16.0,
-  "maxBodies": 120,
-  "bodySpacing": 0.62,
-  "maxSquadHalfWidth": 1.9,
-  "spawnAhead": 95,
-  "activateAhead": 34,
-  "firepowerExponent": 0.8,
-  "maxProjectilesPerSecond": 110,
-  "barrelContactLoss": 0.5,
-  "scorePerSoldier": 20,
-  "scorePerKill": 2,
+  "advanceSpeed": 8.0,
+  "steerSpeed": 18.0,
+  "maxBodies": 32,
+  "bodySpacing": 0.95,
+  "maxSquadHalfWidth": 2.4,
+  "spawnAhead": 80,
+  "activateAhead": 30,
+  "firepowerExponent": 0.85,
+  "maxProjectilesPerSecond": 100,
+  "barrelContactLoss": 0.4,
+  "scorePerSoldier": 10,
+  "scorePerKill": 1,
   "scorePerBarrel": 50,
   "scorePerDodge": 100,
   "dodgeBoost": 1.5,
-  "dodgeBoostTime": 2.5
+  "dodgeBoostTime": 2.5,
+  "aimConverge": 0.45,
+  "hordeFan": 3.0
  },
  "weapons": [
   {
    "id": "rifle",
    "name": "Assault Rifle",
    "kind": "bullet",
-   "damage": 1,
-   "fireRate": 4,
-   "range": 28,
-   "speed": 60,
-   "spread": 0.4,
+   "damage": 2,
+   "fireRate": 5,
+   "range": 22,
+   "speed": 55,
+   "spread": 0.3,
    "splash": 0,
    "knockback": 1.2,
-   "maxStreams": 90,
+   "maxStreams": 70,
    "structureMultiplier": 1.0,
-   "levelBonus": 0.35
+   "levelBonus": 0.3,
+   "cleave": 0.9,
+   "crowdValue": 1.0
   },
   {
    "id": "minigun",
    "name": "Minigun",
    "kind": "bullet",
-   "damage": 0.65,
-   "fireRate": 10,
-   "range": 27,
-   "speed": 70,
-   "spread": 1.6,
+   "damage": 1.3,
+   "fireRate": 12,
+   "range": 21,
+   "speed": 62,
+   "spread": 1.4,
    "splash": 0,
    "knockback": 0.8,
-   "maxStreams": 110,
+   "maxStreams": 100,
    "structureMultiplier": 1.0,
-   "levelBonus": 0.3
+   "levelBonus": 0.3,
+   "cleave": 1.3,
+   "crowdValue": 1.1
   },
   {
    "id": "rocket",
    "name": "Rocket Launcher",
    "kind": "rocket",
-   "damage": 9,
-   "fireRate": 0.8,
-   "range": 32,
-   "speed": 34,
+   "damage": 18,
+   "fireRate": 1.0,
+   "range": 24,
+   "speed": 32,
    "spread": 0.8,
-   "splash": 2.4,
+   "splash": 2.0,
    "knockback": 5,
-   "maxStreams": 14,
+   "maxStreams": 10,
    "structureMultiplier": 1.0,
-   "levelBonus": 0.3
+   "levelBonus": 0.3,
+   "crowdValue": 1.3
   }
  ],
  "enemies": [
@@ -71,11 +78,12 @@
    "id": "shambler",
    "name": "Shambler",
    "behavior": "shambler",
-   "hp": 6,
-   "speed": 2.4,
-   "radius": 0.36,
-   "homing": 1.3,
+   "hp": 10,
+   "speed": 2.6,
+   "radius": 0.31,
+   "homing": 1.6,
    "cost": 1,
+   "bite": 0.5,
    "mass": 1,
    "scale": 1.0
   },
@@ -83,27 +91,29 @@
    "id": "sprinter",
    "name": "Sprinter",
    "behavior": "sprinter",
-   "hp": 4,
+   "hp": 7,
    "speed": 5.5,
-   "radius": 0.32,
-   "homing": 2.2,
+   "radius": 0.3,
+   "homing": 2.4,
    "cost": 1,
+   "bite": 0.5,
    "mass": 0.8,
-   "weave": 3.0,
+   "weave": 2.5,
    "scale": 0.95
   },
   {
    "id": "bloater",
    "name": "Bloater",
    "behavior": "bloater",
-   "hp": 45,
-   "speed": 2.0,
-   "radius": 0.7,
+   "hp": 100,
+   "speed": 2.2,
+   "radius": 0.75,
    "homing": 1.2,
    "cost": 5,
+   "bite": 5,
    "mass": 4,
-   "blastRadius": 3.6,
-   "blastDamage": 30,
+   "blastRadius": 3.8,
+   "blastDamage": 40,
    "scale": 1.6
   }
  ],
@@ -111,107 +121,122 @@
   {
    "id": "foreman",
    "name": "The Foreman",
-   "hp": 18000,
+   "hp": 22000,
    "radius": 2.6,
-   "engageDistance": 22,
+   "engageDistance": 19,
    "minDistance": 10,
-   "crushPerSecond": 0.06,
-   "armHP": 5000,
+   "crushPerSecond": 0.08,
+   "armHP": 3500.0,
    "armOffset": 2.9,
    "armRadius": 1.1,
    "armBreakDamage": 0.1,
-   "summonScale": 2.0,
+   "summonScale": 1.0,
+   "summonBite": 0.1,
+   "escort": "shambler",
+   "escortPerSecond": 65,
    "phases": [
     {
      "below": 1.0,
-     "speed": 0.22,
+     "speed": 0.28,
      "attacks": [
       {
        "kind": "slam",
        "windup": 1.7,
-       "recover": 1.6,
+       "recover": 1.3,
        "width": 3.4,
        "lanes": 1,
-       "loss": 0.45,
+       "loss": 0.28,
        "needsArm": true
       },
       {
-       "kind": "summon",
-       "windup": 0.7,
-       "recover": 1.2,
-       "enemy": "shambler",
-       "count": 30
-      },
-      {
        "kind": "dropGates",
-       "windup": 0.5,
-       "recover": 1.5,
+       "windup": 0.4,
+       "recover": 1.2,
        "gates": [
         {
          "x": -2.75,
          "width": 5.2,
-         "add": 8
+         "add": 4
         },
         {
          "x": 2.75,
          "width": 5.2,
          "add": 0,
-         "perPoint": 75.0,
-         "max": 16
+         "perPoint": 150.0,
+         "max": 8
         }
        ]
       },
       {
        "kind": "slam",
        "windup": 1.6,
-       "recover": 1.5,
+       "recover": 1.2,
        "width": 3.4,
        "lanes": 1,
-       "loss": 0.45,
+       "loss": 0.28,
        "needsArm": true
+      },
+      {
+       "kind": "summon",
+       "windup": 0.6,
+       "recover": 1.0,
+       "enemy": "shambler",
+       "count": 60
       },
       {
        "kind": "sweep",
        "windup": 1.8,
-       "recover": 1.6,
-       "loss": 0.4
+       "recover": 1.3,
+       "loss": 0.28
       }
      ]
     },
     {
      "below": 0.5,
-     "speed": 0.3,
+     "speed": 0.32,
      "attacks": [
+      {
+       "kind": "dropBarrel",
+       "windup": 0.4,
+       "recover": 1.2,
+       "hp": 1000,
+       "reward": {
+        "troops": 8
+       }
+      },
       {
        "kind": "sweep",
        "windup": 1.6,
-       "recover": 1.3,
-       "loss": 0.45
-      },
-      {
-       "kind": "summon",
-       "windup": 0.7,
-       "recover": 1.2,
-       "enemy": "shambler",
-       "count": 40
-      },
-      {
-       "kind": "dropBarrel",
-       "windup": 0.5,
-       "recover": 1.5,
-       "hp": 1100,
-       "reward": {
-        "troops": 15
-       }
+       "recover": 1.1,
+       "loss": 0.32
       },
       {
        "kind": "slam",
        "windup": 1.5,
-       "recover": 1.2,
+       "recover": 1.0,
        "width": 3.4,
        "lanes": 1,
-       "loss": 0.5,
+       "loss": 0.32,
        "needsArm": true
+      },
+      {
+       "kind": "dropGates",
+       "windup": 0.4,
+       "recover": 1.2,
+       "gates": [
+        {
+         "x": -2.75,
+         "width": 5.2,
+         "add": 4
+        },
+        {
+         "x": 2.75,
+         "width": 5.2,
+         "add": 0,
+         "perPoint": 150.0,
+         "max": 8
+        }
+       ]
       }
      ]
     }
@@ -220,145 +245,148 @@
   {
    "id": "wrecker",
    "name": "The Wrecker",
-   "hp": 28000,
+   "hp": 30000,
    "radius": 2.6,
-   "engageDistance": 22,
+   "engageDistance": 19,
    "minDistance": 10,
-   "crushPerSecond": 0.08,
-   "armHP": 5000,
+   "crushPerSecond": 0.1,
+   "armHP": 3500.0,
    "armOffset": 2.9,
    "armRadius": 1.1,
    "armBreakDamage": 0.1,
-   "summonScale": 2.0,
+   "summonScale": 1.1,
+   "summonBite": 0.14,
+   "escort": "shambler",
+   "escortPerSecond": 65,
    "phases": [
     {
      "below": 1.0,
-     "speed": 0.2,
+     "speed": 0.28,
      "attacks": [
       {
        "kind": "slam",
        "windup": 1.5,
-       "recover": 1.3,
+       "recover": 1.1,
        "width": 3.4,
        "lanes": 1,
-       "loss": 0.5,
+       "loss": 0.35,
        "needsArm": true
       },
       {
-       "kind": "summon",
-       "windup": 0.7,
-       "recover": 1.2,
-       "enemy": "shambler",
-       "count": 50
-      },
-      {
        "kind": "dropGates",
-       "windup": 0.5,
-       "recover": 1.5,
+       "windup": 0.4,
+       "recover": 1.2,
        "gates": [
         {
          "x": -2.75,
          "width": 5.2,
-         "add": 12
+         "add": 4
         },
         {
          "x": 2.75,
          "width": 5.2,
          "add": 0,
-         "perPoint": 48.0,
-         "max": 25
+         "perPoint": 150.0,
+         "max": 8
         }
        ]
       },
       {
-       "kind": "slam",
-       "windup": 1.4,
-       "recover": 1.2,
-       "width": 3.4,
-       "lanes": 1,
-       "loss": 0.5,
-       "needsArm": true
-      },
-      {
-       "kind": "sweep",
-       "windup": 1.6,
-       "recover": 1.3,
-       "loss": 0.5
-      }
-     ]
-    },
-    {
-     "below": 0.65,
-     "speed": 0.28,
-     "attacks": [
-      {
        "kind": "summon",
-       "windup": 0.7,
-       "recover": 1.2,
-       "enemy": "sprinter",
-       "count": 20
+       "windup": 0.6,
+       "recover": 1.0,
+       "enemy": "shambler",
+       "count": 80
       },
       {
        "kind": "slam",
        "windup": 1.4,
        "recover": 1.0,
+       "width": 3.4,
+       "lanes": 1,
+       "loss": 0.35,
+       "needsArm": true
+      },
+      {
+       "kind": "sweep",
+       "windup": 1.6,
+       "recover": 1.1,
+       "loss": 0.35
+      }
+     ]
+    },
+    {
+     "below": 0.65,
+     "speed": 0.32,
+     "attacks": [
+      {
+       "kind": "summon",
+       "windup": 0.6,
+       "recover": 1.0,
+       "enemy": "sprinter",
+       "count": 40
+      },
+      {
+       "kind": "slam",
+       "windup": 1.4,
+       "recover": 0.9,
        "width": 3.0,
        "lanes": 2,
-       "loss": 0.55,
+       "loss": 0.39,
        "needsArm": true
       },
       {
        "kind": "dropBarrel",
-       "windup": 0.5,
-       "recover": 1.5,
-       "hp": 1100,
+       "windup": 0.4,
+       "recover": 1.2,
+       "hp": 1000,
        "reward": {
-        "damage": 0.25
+        "damage": 0.15
        }
       },
       {
        "kind": "sweep",
        "windup": 1.5,
-       "recover": 1.1,
-       "loss": 0.5
+       "recover": 1.0,
+       "loss": 0.35
       },
       {
        "kind": "dropGates",
-       "windup": 0.5,
-       "recover": 1.5,
+       "windup": 0.4,
+       "recover": 1.2,
        "gates": [
         {
          "x": -2.75,
          "width": 5.2,
-         "add": 15
+         "add": 4
         },
         {
          "x": 2.75,
          "width": 5.2,
          "add": 0,
-         "perPoint": 40.0,
-         "max": 30
+         "perPoint": 133.3,
+         "max": 9
         }
        ]
       },
       {
        "kind": "summon",
-       "windup": 0.7,
-       "recover": 1.2,
+       "windup": 0.6,
+       "recover": 1.0,
        "enemy": "shambler",
-       "count": 60
+       "count": 100
       }
      ]
     },
     {
      "below": 0.3,
-     "speed": 0.4,
+     "speed": 0.42,
      "attacks": [
       {
        "kind": "sweep",
        "windup": 1.3,
-       "recover": 0.9,
-       "loss": 0.55
+       "recover": 0.8,
+       "loss": 0.39
       },
       {
        "kind": "slam",
@@ -366,40 +394,40 @@
        "recover": 0.8,
        "width": 3.0,
        "lanes": 2,
-       "loss": 0.6,
+       "loss": 0.42,
        "needsArm": true
       },
       {
-       "kind": "summon",
-       "windup": 0.7,
-       "recover": 1.2,
-       "enemy": "shambler",
-       "count": 70
-      },
-      {
        "kind": "dropGates",
-       "windup": 0.5,
-       "recover": 1.0,
+       "windup": 0.4,
+       "recover": 0.9,
        "gates": [
         {
          "x": -2.75,
          "width": 5.2,
-         "add": 20
+         "add": 5
         },
         {
          "x": 2.75,
          "width": 5.2,
          "add": 0,
-         "perPoint": 34.3,
-         "max": 35
+         "perPoint": 120.0,
+         "max": 10
         }
        ]
       },
       {
+       "kind": "summon",
+       "windup": 0.6,
+       "recover": 1.0,
+       "enemy": "shambler",
+       "count": 100
+      },
+      {
        "kind": "sweep",
        "windup": 1.2,
-       "recover": 0.9,
-       "loss": 0.55
+       "recover": 0.8,
+       "loss": 0.39
       }
      ]
     }
@@ -411,988 +439,2295 @@
    "id": "toll-plaza",
    "name": "Toll Plaza",
    "subtitle": "Harbor Span \u00b7 Approach",
-   "startSquad": 3,
+   "startSquad": 1,
    "startWeapon": "rifle",
-   "hint": "Drag anywhere to steer. Shoot red gates to flip them.",
+   "hint": "Drag anywhere to steer",
    "events": [
     {
-     "at": 26.0,
+     "at": 16.0,
      "kind": "gates",
      "gates": [
       {
        "x": -2.75,
        "width": 5.2,
-       "add": 5
+       "add": 4
       },
       {
        "x": 2.75,
        "width": 5.2,
-       "add": -2
+       "add": 2
       }
      ]
     },
     {
-     "at": 54.0,
+     "at": 32.0,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": 2.75,
+       "width": 5.2,
+       "mult": 2
+      },
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "add": 3
+      }
+     ]
+    },
+    {
+     "at": 38.0,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 60,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.096,
+     "biteScale": 0.05
+    },
+    {
+     "at": 50.0,
      "kind": "barrel",
-     "x": 2.2,
-     "hp": 19,
+     "x": -2.6,
+     "hp": 45,
      "style": "tires",
+     "radius": 1.1,
      "reward": {
       "weapon": "rifle"
      }
     },
     {
-     "at": 80.0,
-     "kind": "horde",
-     "enemy": "shambler",
-     "count": 12,
-     "x": 0,
-     "width": 6,
-     "depth": 2,
-     "hpScale": 0.5
-    },
-    {
-     "at": 110.0,
-     "kind": "gates",
-     "gates": [
-      {
-       "x": -2.75,
-       "width": 5.2,
-       "add": -4,
-       "perPoint": 3.02,
-       "max": 12
-      },
-      {
-       "x": 2.75,
-       "width": 5.2,
-       "add": 5
-      }
-     ]
-    },
-    {
-     "at": 138.0,
-     "kind": "barrel",
-     "x": 3.8,
-     "hp": 50,
-     "style": "tires",
-     "reward": {
-      "weapon": "minigun"
-     }
-    },
-    {
-     "at": 138.0,
-     "kind": "barrel",
-     "x": -3.8,
-     "hp": 70,
-     "style": "drum",
-     "reward": {
-      "troops": 6
-     }
-    },
-    {
-     "at": 166.0,
-     "kind": "horde",
-     "enemy": "shambler",
-     "count": 40,
-     "x": 0,
-     "width": 9,
-     "depth": 2.6,
-     "hpScale": 0.55
-    },
-    {
-     "at": 200.0,
-     "kind": "gates",
-     "gates": [
-      {
-       "x": -2.75,
-       "width": 5.2,
-       "mult": 2
-      },
-      {
-       "x": 2.75,
-       "width": 5.2,
-       "add": 10
-      }
-     ]
-    },
-    {
-     "at": 228.0,
-     "kind": "barrel",
-     "x": -2.4,
-     "hp": 140,
-     "style": "drum",
-     "reward": {
-      "damage": 0.2
-     }
-    },
-    {
-     "at": 254.0,
+     "at": 56.0,
      "kind": "horde",
      "enemy": "shambler",
      "count": 60,
      "x": 0,
-     "width": 10,
-     "depth": 3.5,
-     "hpScale": 0.8
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.117,
+     "biteScale": 0.05
     },
     {
-     "at": 290.0,
+     "at": 74.0,
      "kind": "gates",
      "gates": [
-      {
-       "x": -2.75,
-       "width": 5.2,
-       "add": 12
-      },
       {
        "x": 2.75,
        "width": 5.2,
-       "add": -15,
-       "perPoint": 5.13,
-       "max": 30
-      }
-     ]
-    },
-    {
-     "at": 318.0,
-     "kind": "barrel",
-     "x": -3.8,
-     "hp": 230,
-     "style": "tires",
-     "reward": {
-      "weapon": "rocket"
-     }
-    },
-    {
-     "at": 318.0,
-     "kind": "barrel",
-     "x": 3.8,
-     "hp": 230,
-     "style": "drum",
-     "reward": {
-      "troops": 15
-     }
-    },
-    {
-     "at": 346.0,
-     "kind": "horde",
-     "enemy": "shambler",
-     "count": 90,
-     "x": 0,
-     "width": 10,
-     "depth": 5.3,
-     "hpScale": 1.16
-    },
-    {
-     "at": 351.0,
-     "kind": "horde",
-     "enemy": "bloater",
-     "count": 2,
-     "x": 0,
-     "width": 6,
-     "depth": 2,
-     "hpScale": 1.31
-    },
-    {
-     "at": 384.0,
-     "kind": "gates",
-     "gates": [
+       "add": -5,
+       "perPoint": 5.72,
+       "max": 12
+      },
       {
        "x": -2.75,
-       "width": 5.2,
-       "add": -20,
-       "perPoint": 6.57,
-       "max": 35
-      },
-      {
-       "x": 2.75,
-       "width": 5.2,
-       "mult": 1.4
-      }
-     ]
-    },
-    {
-     "at": 412.0,
-     "kind": "barrel",
-     "x": 3.8,
-     "hp": 330,
-     "style": "drum",
-     "reward": {
-      "fireRate": 0.2
-     }
-    },
-    {
-     "at": 412.0,
-     "kind": "barrel",
-     "x": -3.8,
-     "hp": 330,
-     "style": "drum",
-     "reward": {
-      "troops": 20
-     }
-    },
-    {
-     "at": 440.0,
-     "kind": "horde",
-     "enemy": "shambler",
-     "count": 120,
-     "x": 0,
-     "width": 10.5,
-     "depth": 6.7,
-     "hpScale": 1.44
-    },
-    {
-     "at": 445.0,
-     "kind": "barrel",
-     "x": 0,
-     "hp": 85,
-     "style": "bomb",
-     "reward": {
-      "blast": 110
-     }
-    },
-    {
-     "at": 480.0,
-     "kind": "gates",
-     "gates": [
-      {
-       "x": -2.75,
-       "width": 5.2,
-       "add": 25
-      },
-      {
-       "x": 2.75,
-       "width": 5.2,
-       "add": -10,
-       "perPoint": 10.61,
-       "max": 40
-      }
-     ]
-    },
-    {
-     "at": 508.0,
-     "kind": "barrel",
-     "x": -3.8,
-     "hp": 430,
-     "style": "drum",
-     "reward": {
-      "troops": 25
-     }
-    },
-    {
-     "at": 508.0,
-     "kind": "barrel",
-     "x": 3.8,
-     "hp": 580,
-     "style": "tires",
-     "reward": {
-      "weapon": "rocket"
-     }
-    },
-    {
-     "at": 536.0,
-     "kind": "horde",
-     "enemy": "shambler",
-     "count": 150,
-     "x": 0,
-     "width": 10.5,
-     "depth": 8.4,
-     "hpScale": 2.02
-    },
-    {
-     "at": 542.0,
-     "kind": "horde",
-     "enemy": "bloater",
-     "count": 3,
-     "x": 0,
-     "width": 8,
-     "depth": 2,
-     "hpScale": 2.69
-    },
-    {
-     "at": 578.0,
-     "kind": "gates",
-     "gates": [
-      {
-       "x": -2.75,
-       "width": 5.2,
-       "mult": 1.3
-      },
-      {
-       "x": 2.75,
-       "width": 5.2,
-       "add": 30
-      }
-     ]
-    },
-    {
-     "at": 608.0,
-     "kind": "boss",
-     "boss": "foreman",
-     "hpScale": 0.688
-    }
-   ],
-   "par": 5200
-  },
-  {
-   "id": "midspan",
-   "name": "Midspan",
-   "subtitle": "Harbor Span \u00b7 Cable Run",
-   "startSquad": 4,
-   "startWeapon": "rifle",
-   "events": [
-    {
-     "at": 28.0,
-     "kind": "gates",
-     "gates": [
-      {
-       "x": -2.75,
-       "width": 5.2,
-       "add": -2
-      },
-      {
-       "x": 2.75,
-       "width": 5.2,
-       "add": 1,
-       "perPoint": 2.56,
-       "max": 10
-      }
-     ]
-    },
-    {
-     "at": 56.0,
-     "kind": "barrel",
-     "x": -2.4,
-     "hp": 35,
-     "style": "tires",
-     "reward": {
-      "weapon": "minigun"
-     }
-    },
-    {
-     "at": 56.0,
-     "kind": "barrel",
-     "x": 2.4,
-     "hp": 45,
-     "style": "drum",
-     "reward": {
-      "troops": 5
-     }
-    },
-    {
-     "at": 82.0,
-     "kind": "horde",
-     "enemy": "shambler",
-     "count": 20,
-     "x": 0,
-     "width": 7,
-     "depth": 2,
-     "hpScale": 0.64
-    },
-    {
-     "at": 90.0,
-     "kind": "horde",
-     "enemy": "sprinter",
-     "count": 5,
-     "x": 0,
-     "width": 8,
-     "depth": 2,
-     "hpScale": 0.96
-    },
-    {
-     "at": 116.0,
-     "kind": "gates",
-     "gates": [
-      {
-       "x": -2.75,
-       "width": 5.2,
-       "mult": 2
-      },
-      {
-       "x": 2.75,
-       "width": 5.2,
-       "add": 8
-      }
-     ]
-    },
-    {
-     "at": 142.0,
-     "kind": "barrel",
-     "x": 3.2,
-     "hp": 85,
-     "style": "drum",
-     "reward": {
-      "troops": 10
-     }
-    },
-    {
-     "at": 156.0,
-     "kind": "horde",
-     "enemy": "shambler",
-     "count": 30,
-     "x": -2,
-     "width": 6,
-     "depth": 2.9,
-     "hpScale": 0.5
-    },
-    {
-     "at": 176.0,
-     "kind": "gates",
-     "gates": [
-      {
-       "x": -2.75,
-       "width": 5.2,
-       "add": -12,
-       "perPoint": 5.59,
-       "max": 25
-      },
-      {
-       "x": 2.75,
-       "width": 5.2,
-       "add": 10
-      }
-     ]
-    },
-    {
-     "at": 204.0,
-     "kind": "barrel",
-     "x": -3.8,
-     "hp": 190,
-     "style": "tires",
-     "reward": {
-      "weapon": "rocket"
-     }
-    },
-    {
-     "at": 204.0,
-     "kind": "barrel",
-     "x": 3.8,
-     "hp": 190,
-     "style": "drum",
-     "reward": {
-      "damage": 0.25
-     }
-    },
-    {
-     "at": 230.0,
-     "kind": "horde",
-     "enemy": "sprinter",
-     "count": 12,
-     "x": 0,
-     "width": 10,
-     "depth": 2,
-     "hpScale": 2.73
-    },
-    {
-     "at": 238.0,
-     "kind": "horde",
-     "enemy": "shambler",
-     "count": 80,
-     "x": 0,
-     "width": 10,
-     "depth": 4.7,
-     "hpScale": 0.96
-    },
-    {
-     "at": 272.0,
-     "kind": "gates",
-     "gates": [
-      {
-       "x": -3.7,
-       "width": 3.5,
-       "add": 15
-      },
-      {
-       "x": 0,
-       "width": 3.5,
-       "add": -20,
-       "perPoint": 5.88,
-       "max": 40
-      },
-      {
-       "x": 3.7,
-       "width": 3.5,
-       "mult": 1.3
-      }
-     ]
-    },
-    {
-     "at": 300.0,
-     "kind": "barrel",
-     "x": 3.8,
-     "hp": 260,
-     "style": "drum",
-     "reward": {
-      "troops": 20
-     }
-    },
-    {
-     "at": 300.0,
-     "kind": "barrel",
-     "x": -3.8,
-     "hp": 350,
-     "style": "tires",
-     "reward": {
-      "fireRate": 0.25
-     }
-    },
-    {
-     "at": 330.0,
-     "kind": "horde",
-     "enemy": "shambler",
-     "count": 120,
-     "x": 0,
-     "width": 10.5,
-     "depth": 6.7,
-     "hpScale": 1.3
-    },
-    {
-     "at": 335.0,
-     "kind": "horde",
-     "enemy": "bloater",
-     "count": 3,
-     "x": 0,
-     "width": 8,
-     "depth": 2,
-     "hpScale": 1.63
-    },
-    {
-     "at": 372.0,
-     "kind": "gates",
-     "gates": [
-      {
-       "x": -2.75,
-       "width": 5.2,
-       "mult": 0.5
-      },
-      {
-       "x": 2.75,
-       "width": 5.2,
-       "add": 0,
-       "perPoint": 15.85,
-       "max": 40
-      }
-     ]
-    },
-    {
-     "at": 400.0,
-     "kind": "barrel",
-     "x": 3.8,
-     "hp": 400,
-     "style": "drum",
-     "reward": {
-      "troops": 25
-     }
-    },
-    {
-     "at": 400.0,
-     "kind": "barrel",
-     "x": -3.8,
-     "hp": 550,
-     "style": "tires",
-     "reward": {
-      "weapon": "minigun"
-     }
-    },
-    {
-     "at": 426.0,
-     "kind": "horde",
-     "enemy": "sprinter",
-     "count": 20,
-     "x": 0,
-     "width": 10,
-     "depth": 2,
-     "hpScale": 5.0
-    },
-    {
-     "at": 434.0,
-     "kind": "horde",
-     "enemy": "shambler",
-     "count": 150,
-     "x": 0,
-     "width": 10.5,
-     "depth": 8.4,
-     "hpScale": 1.51
-    },
-    {
-     "at": 438.0,
-     "kind": "barrel",
-     "x": -2.5,
-     "hp": 95,
-     "style": "bomb",
-     "reward": {
-      "blast": 130
-     }
-    },
-    {
-     "at": 438.0,
-     "kind": "barrel",
-     "x": 2.5,
-     "hp": 95,
-     "style": "bomb",
-     "reward": {
-      "blast": 130
-     }
-    },
-    {
-     "at": 472.0,
-     "kind": "gates",
-     "gates": [
-      {
-       "x": -2.75,
-       "width": 5.2,
-       "add": -30,
-       "perPoint": 8.21,
-       "max": 60
-      },
-      {
-       "x": 2.75,
-       "width": 5.2,
-       "mult": 1.3
-      }
-     ]
-    },
-    {
-     "at": 500.0,
-     "kind": "barrel",
-     "x": 2.4,
-     "hp": 620,
-     "style": "drum",
-     "reward": {
-      "damage": 0.25
-     }
-    },
-    {
-     "at": 528.0,
-     "kind": "horde",
-     "enemy": "shambler",
-     "count": 200,
-     "x": 0,
-     "width": 10.5,
-     "depth": 11.2,
-     "hpScale": 2.06
-    },
-    {
-     "at": 536.0,
-     "kind": "horde",
-     "enemy": "bloater",
-     "count": 4,
-     "x": 0,
-     "width": 9,
-     "depth": 3,
-     "hpScale": 3.26
-    },
-    {
-     "at": 576.0,
-     "kind": "gates",
-     "gates": [
-      {
-       "x": -2.75,
-       "width": 5.2,
-       "add": 30
-      },
-      {
-       "x": 2.75,
-       "width": 5.2,
-       "add": -20
-      }
-     ]
-    },
-    {
-     "at": 604.0,
-     "kind": "boss",
-     "boss": "foreman",
-     "hpScale": 0.754
-    }
-   ],
-   "par": 7000
-  },
-  {
-   "id": "north-tower",
-   "name": "North Tower",
-   "subtitle": "Harbor Span \u00b7 The Wrecker",
-   "startSquad": 5,
-   "startWeapon": "rifle",
-   "events": [
-    {
-     "at": 26.0,
-     "kind": "gates",
-     "gates": [
-      {
-       "x": -2.75,
-       "width": 5.2,
-       "mult": 2
-      },
-      {
-       "x": 2.75,
        "width": 5.2,
        "add": 4
       }
      ]
     },
     {
-     "at": 54.0,
+     "at": 80.0,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 75,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.153,
+     "biteScale": 0.05
+    },
+    {
+     "at": 94.0,
      "kind": "barrel",
-     "x": 2.4,
-     "hp": 29,
+     "x": -2.6,
+     "hp": 95,
      "style": "tires",
+     "radius": 1.1,
      "reward": {
       "weapon": "minigun"
      }
     },
     {
-     "at": 54.0,
-     "kind": "barrel",
-     "x": -2.4,
-     "hp": 40,
-     "style": "drum",
-     "reward": {
-      "troops": 6
-     }
-    },
-    {
-     "at": 80.0,
+     "at": 100.0,
      "kind": "horde",
      "enemy": "shambler",
-     "count": 24,
+     "count": 75,
      "x": 0,
-     "width": 8,
-     "depth": 2,
-     "hpScale": 0.52
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.204,
+     "biteScale": 0.05
     },
     {
-     "at": 112.0,
-     "kind": "gates",
-     "gates": [
-      {
-       "x": -2.75,
-       "width": 5.2,
-       "add": -8,
-       "perPoint": 3.18,
-       "max": 20
-      },
-      {
-       "x": 2.75,
-       "width": 5.2,
-       "add": 10
-      }
-     ]
-    },
-    {
-     "at": 138.0,
-     "kind": "barrel",
-     "x": -3.2,
-     "hp": 90,
-     "style": "drum",
-     "reward": {
-      "troops": 12
-     }
-    },
-    {
-     "at": 152.0,
+     "at": 114.0,
      "kind": "horde",
      "enemy": "shambler",
-     "count": 40,
-     "x": 2,
-     "width": 6,
-     "depth": 3.9,
-     "hpScale": 0.5
+     "count": 110,
+     "x": 0,
+     "width": 10.4,
+     "depth": 4.6,
+     "hpScale": 0.464,
+     "biteScale": 0.088
     },
     {
-     "at": 172.0,
+     "at": 124.6,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 75,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.204,
+     "biteScale": 0.05
+    },
+    {
+     "at": 138.6,
      "kind": "gates",
      "gates": [
-      {
-       "x": -2.75,
-       "width": 5.2,
-       "add": 18
-      },
       {
        "x": 2.75,
        "width": 5.2,
        "mult": 1.5
+      },
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "add": 8
       }
      ]
     },
     {
-     "at": 200.0,
+     "at": 144.6,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 91,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.234,
+     "biteScale": 0.052
+    },
+    {
+     "at": 158.6,
      "kind": "barrel",
-     "x": 3.8,
-     "hp": 220,
-     "style": "tires",
+     "x": -3.4,
+     "hp": 105,
+     "style": "drum",
+     "radius": 1.1,
      "reward": {
-      "weapon": "rocket"
+      "troops": 5
      }
     },
     {
-     "at": 200.0,
+     "at": 162.6,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 60,
+     "x": 2.2,
+     "width": 6.2,
+     "depth": 4.2,
+     "hpScale": 0.394,
+     "biteScale": 0.316
+    },
+    {
+     "at": 165.6,
      "kind": "barrel",
-     "x": -3.8,
+     "x": -3.4,
+     "hp": 120,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 5
+     }
+    },
+    {
+     "at": 172.6,
+     "kind": "barrel",
+     "x": -3.4,
+     "hp": 130,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "damage": 0.15
+     }
+    },
+    {
+     "at": 178.6,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 105,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.27,
+     "biteScale": 0.058
+    },
+    {
+     "at": 192.6,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": 2.75,
+       "width": 5.2,
+       "add": -13,
+       "perPoint": 11.99,
+       "max": 22
+      },
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "add": 8
+      }
+     ]
+    },
+    {
+     "at": 198.6,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.313,
+     "biteScale": 0.071
+    },
+    {
+     "at": 212.6,
+     "kind": "barrel",
+     "x": 0,
+     "hp": 50,
+     "style": "bomb",
+     "radius": 1.0,
+     "reward": {
+      "blast": 520
+     }
+    },
+    {
+     "at": 212.6,
+     "kind": "barrel",
+     "x": -3.6,
+     "hp": 190,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 4
+     }
+    },
+    {
+     "at": 212.6,
+     "kind": "barrel",
+     "x": 3.6,
+     "hp": 200,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 4
+     }
+    },
+    {
+     "at": 216.6,
+     "kind": "barrel",
+     "x": -2.6,
+     "hp": 210,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 4
+     }
+    },
+    {
+     "at": 216.6,
+     "kind": "barrel",
+     "x": 0,
      "hp": 220,
      "style": "drum",
+     "radius": 1.0,
      "reward": {
-      "damage": 0.25
+      "troops": 4
      }
     },
     {
-     "at": 228.0,
+     "at": 216.6,
+     "kind": "barrel",
+     "x": 2.6,
+     "hp": 230,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 4
+     }
+    },
+    {
+     "at": 222.6,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.398,
+     "biteScale": 0.094
+    },
+    {
+     "at": 236.6,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 180,
+     "x": 0,
+     "width": 10.4,
+     "depth": 7.5,
+     "hpScale": 0.982,
+     "biteScale": 0.251
+    },
+    {
+     "at": 238.6,
+     "kind": "barrel",
+     "x": -2.2,
+     "hp": 65,
+     "style": "bomb",
+     "radius": 1.0,
+     "reward": {
+      "blast": 440
+     }
+    },
+    {
+     "at": 250.1,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.398,
+     "biteScale": 0.094
+    },
+    {
+     "at": 266.1,
+     "kind": "barrel",
+     "x": 3.0,
+     "hp": 440,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 15
+     },
+     "group": 1
+    },
+    {
+     "at": 266.1,
+     "kind": "barrel",
+     "x": -3.0,
+     "hp": 440,
+     "style": "tires",
+     "radius": 1.1,
+     "reward": {
+      "weapon": "rocket"
+     },
+     "group": 1
+    },
+    {
+     "at": 272.1,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.617,
+     "biteScale": 0.094
+    },
+    {
+     "at": 286.1,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 200,
+     "x": 0,
+     "width": 10.4,
+     "depth": 8.4,
+     "hpScale": 1.165,
+     "biteScale": 0.254
+    },
+    {
+     "at": 290.3,
+     "kind": "horde",
+     "enemy": "bloater",
+     "count": 2,
+     "x": 0,
+     "width": 8,
+     "depth": 2.5,
+     "hpScale": 1.223,
+     "biteScale": 0.678
+    },
+    {
+     "at": 300.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.617,
+     "biteScale": 0.094
+    },
+    {
+     "at": 316.5,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": 2.75,
+       "width": 5.2,
+       "add": -24,
+       "perPoint": 13.0,
+       "max": 40
+      },
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "mult": 1.3
+      }
+     ]
+    },
+    {
+     "at": 322.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.814,
+     "biteScale": 0.131
+    },
+    {
+     "at": 336.5,
+     "kind": "barrel",
+     "x": -3.4,
+     "hp": 350,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 10
+     }
+    },
+    {
+     "at": 340.5,
      "kind": "horde",
      "enemy": "shambler",
      "count": 100,
-     "x": 0,
-     "width": 10.5,
-     "depth": 5.6,
-     "hpScale": 0.95
+     "x": 2.2,
+     "width": 6.2,
+     "depth": 7.0,
+     "hpScale": 1.267,
+     "biteScale": 0.627
     },
     {
-     "at": 233.0,
+     "at": 343.5,
+     "kind": "barrel",
+     "x": -3.4,
+     "hp": 380,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "fireRate": 0.15
+     }
+    },
+    {
+     "at": 350.5,
+     "kind": "barrel",
+     "x": -3.4,
+     "hp": 400,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 11
+     }
+    },
+    {
+     "at": 356.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 1.002,
+     "biteScale": 0.155
+    },
+    {
+     "at": 370.5,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": 2.75,
+       "width": 5.2,
+       "mult": 1.3
+      },
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "add": 19
+      }
+     ]
+    },
+    {
+     "at": 376.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 1.24,
+     "biteScale": 0.199
+    },
+    {
+     "at": 390.5,
+     "kind": "barrel",
+     "x": 0,
+     "hp": 150,
+     "style": "bomb",
+     "radius": 1.0,
+     "reward": {
+      "blast": 1500
+     }
+    },
+    {
+     "at": 390.5,
+     "kind": "barrel",
+     "x": -3.6,
+     "hp": 530,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 7
+     }
+    },
+    {
+     "at": 390.5,
+     "kind": "barrel",
+     "x": 3.6,
+     "hp": 550,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 7
+     }
+    },
+    {
+     "at": 394.5,
+     "kind": "barrel",
+     "x": -2.6,
+     "hp": 570,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 7
+     }
+    },
+    {
+     "at": 394.5,
+     "kind": "barrel",
+     "x": 0,
+     "hp": 590,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 7
+     }
+    },
+    {
+     "at": 394.5,
+     "kind": "barrel",
+     "x": 2.6,
+     "hp": 600,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 7
+     }
+    },
+    {
+     "at": 400.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 1.451,
+     "biteScale": 0.239
+    },
+    {
+     "at": 414.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 240,
+     "x": 0,
+     "width": 10.4,
+     "depth": 10.0,
+     "hpScale": 1.746,
+     "biteScale": 0.718
+    },
+    {
+     "at": 416.5,
+     "kind": "barrel",
+     "x": -2.2,
+     "hp": 175,
+     "style": "bomb",
+     "radius": 1.0,
+     "reward": {
+      "blast": 1150
+     }
+    },
+    {
+     "at": 419.5,
+     "kind": "horde",
+     "enemy": "bloater",
+     "count": 2,
+     "x": 0,
+     "width": 8,
+     "depth": 2.5,
+     "hpScale": 2.878,
+     "biteScale": 1.723
+    },
+    {
+     "at": 420.5,
+     "kind": "barrel",
+     "x": 2.2,
+     "hp": 175,
+     "style": "bomb",
+     "radius": 1.0,
+     "reward": {
+      "blast": 1150
+     }
+    },
+    {
+     "at": 430.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 1.451,
+     "biteScale": 0.239
+    },
+    {
+     "at": 446.5,
+     "kind": "barrel",
+     "x": 3.0,
+     "hp": 1150,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 30
+     },
+     "group": 2
+    },
+    {
+     "at": 446.5,
+     "kind": "barrel",
+     "x": -3.0,
+     "hp": 1150,
+     "style": "tires",
+     "radius": 1.1,
+     "reward": {
+      "weapon": "rocket"
+     },
+     "group": 2
+    },
+    {
+     "at": 452.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 1.672,
+     "biteScale": 0.239
+    },
+    {
+     "at": 466.5,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": 2.75,
+       "width": 5.2,
+       "add": -45,
+       "perPoint": 18.8,
+       "max": 75
+      },
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "add": 30
+      }
+     ]
+    },
+    {
+     "at": 472.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 2.07,
+     "biteScale": 0.308
+    },
+    {
+     "at": 486.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 260,
+     "x": 0,
+     "width": 10.4,
+     "depth": 10.9,
+     "hpScale": 2.211,
+     "biteScale": 0.497
+    },
+    {
+     "at": 492.0,
      "kind": "horde",
      "enemy": "bloater",
      "count": 3,
      "x": 0,
      "width": 8,
-     "depth": 2,
-     "hpScale": 1.13
+     "depth": 2.5,
+     "hpScale": 4.107,
+     "biteScale": 2.215
     },
     {
-     "at": 268.0,
+     "at": 503.4,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 2.07,
+     "biteScale": 0.308
+    },
+    {
+     "at": 519.4,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "mult": 1.3
+      },
+      {
+       "x": 2.75,
+       "width": 5.2,
+       "add": 40
+      }
+     ]
+    },
+    {
+     "at": 541.4,
+     "kind": "boss",
+     "boss": "foreman",
+     "hpScale": 2.414,
+     "squad": 250
+    },
+    {
+     "at": 547.4,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 2.562,
+     "biteScale": 0.395
+    },
+    {
+     "at": 557.4,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 200,
+     "x": 0,
+     "width": 10.4,
+     "depth": 11,
+     "hpScale": 4.27,
+     "biteScale": 0.178
+    }
+   ],
+   "par": 16500
+  },
+  {
+   "id": "midspan",
+   "name": "Midspan",
+   "subtitle": "Harbor Span \u00b7 Cable Run",
+   "startSquad": 1,
+   "startWeapon": "rifle",
+   "events": [
+    {
+     "at": 16.0,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "add": 5
+      },
+      {
+       "x": 2.75,
+       "width": 5.2,
+       "add": 2
+      }
+     ]
+    },
+    {
+     "at": 32.0,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": 2.75,
+       "width": 5.2,
+       "mult": 2
+      },
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "add": 4
+      }
+     ]
+    },
+    {
+     "at": 38.0,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 64,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.126,
+     "biteScale": 0.05
+    },
+    {
+     "at": 52.0,
+     "kind": "barrel",
+     "x": -2.6,
+     "hp": 65,
+     "style": "tires",
+     "radius": 1.1,
+     "reward": {
+      "weapon": "minigun"
+     }
+    },
+    {
+     "at": 58.0,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 64,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.169,
+     "biteScale": 0.05
+    },
+    {
+     "at": 72.0,
+     "kind": "horde",
+     "enemy": "sprinter",
+     "count": 10,
+     "x": 0,
+     "width": 10.4,
+     "depth": 3,
+     "hpScale": 0.858,
+     "biteScale": 0.646
+    },
+    {
+     "at": 78.0,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 100,
+     "x": 0,
+     "width": 10.4,
+     "depth": 4.2,
+     "hpScale": 0.28,
+     "biteScale": 0.09
+    },
+    {
+     "at": 88.2,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 64,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.169,
+     "biteScale": 0.05
+    },
+    {
+     "at": 102.2,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": 2.75,
+       "width": 5.2,
+       "add": -6,
+       "perPoint": 6.82,
+       "max": 16
+      },
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "add": 6
+      }
+     ]
+    },
+    {
+     "at": 108.2,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 84,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.221,
+     "biteScale": 0.058
+    },
+    {
+     "at": 122.2,
+     "kind": "barrel",
+     "x": -3.4,
+     "hp": 95,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 5
+     }
+    },
+    {
+     "at": 126.2,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 70,
+     "x": 2.2,
+     "width": 6.2,
+     "depth": 4.9,
+     "hpScale": 0.319,
+     "biteScale": 0.279
+    },
+    {
+     "at": 129.2,
+     "kind": "barrel",
+     "x": -3.4,
+     "hp": 105,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "damage": 0.15
+     }
+    },
+    {
+     "at": 136.2,
+     "kind": "barrel",
+     "x": -3.4,
+     "hp": 115,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 6
+     }
+    },
+    {
+     "at": 142.2,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 100,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.264,
+     "biteScale": 0.067
+    },
+    {
+     "at": 156.2,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": 3.7,
+       "width": 3.5,
+       "add": 9
+      },
+      {
+       "x": 0,
+       "width": 3.5,
+       "add": -15,
+       "perPoint": 10.72,
+       "max": 26
+      },
+      {
+       "x": -3.7,
+       "width": 3.5,
+       "add": -9
+      }
+     ]
+    },
+    {
+     "at": 162.2,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.313,
+     "biteScale": 0.085
+    },
+    {
+     "at": 176.2,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 170,
+     "x": 0,
+     "width": 10.4,
+     "depth": 7.1,
+     "hpScale": 0.551,
+     "biteScale": 0.269
+    },
+    {
+     "at": 179.7,
+     "kind": "horde",
+     "enemy": "bloater",
+     "count": 2,
+     "x": 0,
+     "width": 8,
+     "depth": 2.5,
+     "hpScale": 0.868,
+     "biteScale": 0.609
+    },
+    {
+     "at": 189.3,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.313,
+     "biteScale": 0.085
+    },
+    {
+     "at": 205.3,
+     "kind": "barrel",
+     "x": 3.0,
+     "hp": 340,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 11
+     },
+     "group": 1
+    },
+    {
+     "at": 205.3,
+     "kind": "barrel",
+     "x": -3.0,
+     "hp": 340,
+     "style": "tires",
+     "radius": 1.1,
+     "reward": {
+      "weapon": "rocket"
+     },
+     "group": 1
+    },
+    {
+     "at": 211.3,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.485,
+     "biteScale": 0.085
+    },
+    {
+     "at": 225.3,
+     "kind": "barrel",
+     "x": 0,
+     "hp": 50,
+     "style": "bomb",
+     "radius": 1.0,
+     "reward": {
+      "blast": 480
+     }
+    },
+    {
+     "at": 225.3,
+     "kind": "barrel",
+     "x": -3.6,
+     "hp": 210,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 3
+     }
+    },
+    {
+     "at": 225.3,
+     "kind": "barrel",
+     "x": 3.6,
+     "hp": 220,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 3
+     }
+    },
+    {
+     "at": 229.3,
+     "kind": "barrel",
+     "x": -2.6,
+     "hp": 220,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 3
+     }
+    },
+    {
+     "at": 229.3,
+     "kind": "barrel",
+     "x": 0,
+     "hp": 55,
+     "style": "bomb",
+     "radius": 1.0,
+     "reward": {
+      "blast": 540
+     }
+    },
+    {
+     "at": 229.3,
+     "kind": "barrel",
+     "x": 2.6,
+     "hp": 230,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 3
+     }
+    },
+    {
+     "at": 233.3,
+     "kind": "barrel",
+     "x": -2.6,
+     "hp": 240,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 3
+     }
+    },
+    {
+     "at": 233.3,
+     "kind": "barrel",
+     "x": 0,
+     "hp": 250,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 3
+     }
+    },
+    {
+     "at": 233.3,
+     "kind": "barrel",
+     "x": 2.6,
+     "hp": 260,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 3
+     }
+    },
+    {
+     "at": 239.3,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.623,
+     "biteScale": 0.114
+    },
+    {
+     "at": 253.3,
+     "kind": "horde",
+     "enemy": "sprinter",
+     "count": 20,
+     "x": 0,
+     "width": 10.4,
+     "depth": 3,
+     "hpScale": 2.966,
+     "biteScale": 1.705
+    },
+    {
+     "at": 259.3,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 180,
+     "x": 0,
+     "width": 10.4,
+     "depth": 7.5,
+     "hpScale": 0.846,
+     "biteScale": 0.455
+    },
+    {
+     "at": 261.3,
+     "kind": "barrel",
+     "x": -2.2,
+     "hp": 60,
+     "style": "bomb",
+     "radius": 1.0,
+     "reward": {
+      "blast": 410
+     }
+    },
+    {
+     "at": 272.8,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.623,
+     "biteScale": 0.114
+    },
+    {
+     "at": 288.8,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": 2.75,
+       "width": 5.2,
+       "add": -30,
+       "perPoint": 11.86,
+       "max": 45
+      },
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "mult": 1.3
+      }
+     ]
+    },
+    {
+     "at": 294.8,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.84,
+     "biteScale": 0.162
+    },
+    {
+     "at": 308.8,
+     "kind": "barrel",
+     "x": -3.4,
+     "hp": 360,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "fireRate": 0.15
+     }
+    },
+    {
+     "at": 312.8,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 2.2,
+     "width": 6.2,
+     "depth": 8.4,
+     "hpScale": 1.166,
+     "biteScale": 0.646
+    },
+    {
+     "at": 315.8,
+     "kind": "barrel",
+     "x": -3.4,
+     "hp": 390,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 10
+     }
+    },
+    {
+     "at": 322.8,
+     "kind": "barrel",
+     "x": -3.4,
+     "hp": 420,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 11
+     }
+    },
+    {
+     "at": 328.8,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 1.041,
+     "biteScale": 0.191
+    },
+    {
+     "at": 342.8,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": 2.75,
+       "width": 5.2,
+       "mult": 1.3
+      },
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "mult": 0.5
+      }
+     ]
+    },
+    {
+     "at": 348.8,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 1.289,
+     "biteScale": 0.245
+    },
+    {
+     "at": 362.8,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 240,
+     "x": 0,
+     "width": 10.4,
+     "depth": 10.0,
+     "hpScale": 1.551,
+     "biteScale": 0.735
+    },
+    {
+     "at": 367.8,
+     "kind": "horde",
+     "enemy": "bloater",
+     "count": 3,
+     "x": 0,
+     "width": 8,
+     "depth": 2.5,
+     "hpScale": 2.557,
+     "biteScale": 1.763
+    },
+    {
+     "at": 378.8,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 1.289,
+     "biteScale": 0.245
+    },
+    {
+     "at": 394.8,
      "kind": "gates",
      "gates": [
       {
        "x": -3.7,
        "width": 3.5,
-       "add": -25,
-       "perPoint": 5.45,
-       "max": 50
+       "add": 26
       },
       {
        "x": 0,
        "width": 3.5,
-       "add": 20
+       "add": -65,
+       "perPoint": 11.88,
+       "max": 90
       },
       {
        "x": 3.7,
        "width": 3.5,
-       "add": -10
+       "mult": 1.25
       }
      ]
     },
     {
-     "at": 298.0,
-     "kind": "horde",
-     "enemy": "sprinter",
-     "count": 24,
-     "x": 0,
-     "width": 10,
-     "depth": 2,
-     "hpScale": 3.33
-    },
-    {
-     "at": 320.0,
-     "kind": "barrel",
-     "x": -3.8,
-     "hp": 310,
-     "style": "drum",
-     "reward": {
-      "troops": 30
-     }
-    },
-    {
-     "at": 320.0,
-     "kind": "barrel",
-     "x": 3.8,
-     "hp": 440,
-     "style": "drum",
-     "reward": {
-      "fireRate": 0.3
-     }
-    },
-    {
-     "at": 348.0,
+     "at": 400.8,
      "kind": "horde",
      "enemy": "shambler",
-     "count": 160,
+     "count": 120,
      "x": 0,
-     "width": 10.5,
-     "depth": 9.0,
-     "hpScale": 1.29
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 1.696,
+     "biteScale": 0.338
     },
     {
-     "at": 354.0,
+     "at": 414.8,
+     "kind": "barrel",
+     "x": -3.0,
+     "hp": 1350,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 35
+     },
+     "group": 2
+    },
+    {
+     "at": 414.8,
+     "kind": "barrel",
+     "x": 3.0,
+     "hp": 1350,
+     "style": "tires",
+     "radius": 1.1,
+     "reward": {
+      "weapon": "rocket"
+     },
+     "group": 2
+    },
+    {
+     "at": 420.8,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 2.001,
+     "biteScale": 0.338
+    },
+    {
+     "at": 434.8,
      "kind": "barrel",
      "x": 0,
-     "hp": 80,
+     "hp": 200,
      "style": "bomb",
+     "radius": 1.0,
      "reward": {
-      "blast": 105
+      "blast": 2000
      }
     },
     {
-     "at": 392.0,
+     "at": 434.8,
+     "kind": "barrel",
+     "x": -3.6,
+     "hp": 860,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 9
+     }
+    },
+    {
+     "at": 434.8,
+     "kind": "barrel",
+     "x": 3.6,
+     "hp": 880,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 9
+     }
+    },
+    {
+     "at": 438.8,
+     "kind": "barrel",
+     "x": -2.6,
+     "hp": 910,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 9
+     }
+    },
+    {
+     "at": 438.8,
+     "kind": "barrel",
+     "x": 0,
+     "hp": 220,
+     "style": "bomb",
+     "radius": 1.0,
+     "reward": {
+      "blast": 2150
+     }
+    },
+    {
+     "at": 438.8,
+     "kind": "barrel",
+     "x": 2.6,
+     "hp": 940,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 9
+     }
+    },
+    {
+     "at": 442.8,
+     "kind": "barrel",
+     "x": -2.6,
+     "hp": 960,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 9
+     }
+    },
+    {
+     "at": 442.8,
+     "kind": "barrel",
+     "x": 0,
+     "hp": 990,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 9
+     }
+    },
+    {
+     "at": 442.8,
+     "kind": "barrel",
+     "x": 2.6,
+     "hp": 1000,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 9
+     }
+    },
+    {
+     "at": 448.8,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 2.431,
+     "biteScale": 0.425
+    },
+    {
+     "at": 462.8,
+     "kind": "horde",
+     "enemy": "sprinter",
+     "count": 25,
+     "x": 0,
+     "width": 10.4,
+     "depth": 3,
+     "hpScale": 9.262,
+     "biteScale": 3.0
+    },
+    {
+     "at": 468.8,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 280,
+     "x": 0,
+     "width": 10.4,
+     "depth": 11.7,
+     "hpScale": 2.702,
+     "biteScale": 1.094
+    },
+    {
+     "at": 470.8,
+     "kind": "barrel",
+     "x": -2.2,
+     "hp": 240,
+     "style": "bomb",
+     "radius": 1.0,
+     "reward": {
+      "blast": 1600
+     }
+    },
+    {
+     "at": 474.8,
+     "kind": "barrel",
+     "x": 2.2,
+     "hp": 240,
+     "style": "bomb",
+     "radius": 1.0,
+     "reward": {
+      "blast": 1600
+     }
+    },
+    {
+     "at": 486.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 2.431,
+     "biteScale": 0.425
+    },
+    {
+     "at": 502.6,
      "kind": "gates",
      "gates": [
       {
        "x": -2.75,
        "width": 5.2,
-       "mult": 1.4
+       "add": -90,
+       "perPoint": 15.44,
+       "max": 135
       },
       {
        "x": 2.75,
        "width": 5.2,
-       "add": -40,
-       "perPoint": 5.29,
-       "max": 80
+       "add": 45
       }
      ]
     },
     {
-     "at": 420.0,
-     "kind": "barrel",
-     "x": -3.8,
-     "hp": 570,
-     "style": "tires",
-     "reward": {
-      "weapon": "rocket"
-     }
+     "at": 508.6,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 3.113,
+     "biteScale": 0.569
     },
     {
-     "at": 420.0,
+     "at": 522.6,
      "kind": "barrel",
-     "x": 3.8,
-     "hp": 650,
+     "x": 3.4,
+     "hp": 1350,
      "style": "drum",
+     "radius": 1.1,
      "reward": {
       "troops": 30
      }
     },
     {
-     "at": 450.0,
+     "at": 526.6,
      "kind": "horde",
      "enemy": "shambler",
-     "count": 220,
-     "x": 0,
-     "width": 10.5,
-     "depth": 12.3,
-     "hpScale": 1.71
+     "count": 140,
+     "x": -2.2,
+     "width": 6.2,
+     "depth": 9.8,
+     "hpScale": 3.954,
+     "biteScale": 1.951
     },
     {
-     "at": 458.0,
+     "at": 529.6,
+     "kind": "barrel",
+     "x": 3.4,
+     "hp": 1400,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "damage": 0.2
+     }
+    },
+    {
+     "at": 536.6,
+     "kind": "barrel",
+     "x": 3.4,
+     "hp": 1550,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 30
+     }
+    },
+    {
+     "at": 542.6,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 3.779,
+     "biteScale": 0.652
+    },
+    {
+     "at": 556.6,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 300,
+     "x": 0,
+     "width": 10.4,
+     "depth": 12.5,
+     "hpScale": 4.199,
+     "biteScale": 1.565
+    },
+    {
+     "at": 562.8,
      "kind": "horde",
      "enemy": "bloater",
-     "count": 5,
+     "count": 4,
      "x": 0,
-     "width": 9,
-     "depth": 3,
-     "hpScale": 2.51
+     "width": 8,
+     "depth": 2.5,
+     "hpScale": 7.498,
+     "biteScale": 3.0
     },
     {
-     "at": 498.0,
+     "at": 575.1,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 3.779,
+     "biteScale": 0.652
+    },
+    {
+     "at": 591.1,
      "kind": "gates",
      "gates": [
       {
        "x": -2.75,
        "width": 5.2,
-       "add": 40
+       "mult": 1.3
+      },
+      {
+       "x": 2.75,
+       "width": 5.2,
+       "add": 70
+      }
+     ]
+    },
+    {
+     "at": 613.1,
+     "kind": "boss",
+     "boss": "foreman",
+     "hpScale": 4.447,
+     "squad": 440
+    },
+    {
+     "at": 619.1,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 4.677,
+     "biteScale": 0.838
+    },
+    {
+     "at": 629.1,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 200,
+     "x": 0,
+     "width": 10.4,
+     "depth": 11,
+     "hpScale": 7.795,
+     "biteScale": 0.377
+    }
+   ],
+   "par": 28000
+  },
+  {
+   "id": "north-tower",
+   "name": "North Tower",
+   "subtitle": "Harbor Span \u00b7 The Wrecker",
+   "startSquad": 1,
+   "startWeapon": "rifle",
+   "events": [
+    {
+     "at": 16.0,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "add": 5
+      },
+      {
+       "x": 2.75,
+       "width": 5.2,
+       "add": 2
+      }
+     ]
+    },
+    {
+     "at": 32.0,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": 2.75,
+       "width": 5.2,
+       "mult": 2
+      },
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "add": 4
+      }
+     ]
+    },
+    {
+     "at": 38.0,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 64,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.132,
+     "biteScale": 0.05
+    },
+    {
+     "at": 52.0,
+     "kind": "barrel",
+     "x": -2.6,
+     "hp": 70,
+     "style": "tires",
+     "radius": 1.1,
+     "reward": {
+      "weapon": "minigun"
+     }
+    },
+    {
+     "at": 58.0,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 64,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.176,
+     "biteScale": 0.05
+    },
+    {
+     "at": 72.0,
+     "kind": "horde",
+     "enemy": "sprinter",
+     "count": 12,
+     "x": 0,
+     "width": 10.4,
+     "depth": 3,
+     "hpScale": 0.745,
+     "biteScale": 0.561
+    },
+    {
+     "at": 78.0,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 110,
+     "x": 0,
+     "width": 10.4,
+     "depth": 4.6,
+     "hpScale": 0.275,
+     "biteScale": 0.086
+    },
+    {
+     "at": 88.6,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 64,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.176,
+     "biteScale": 0.05
+    },
+    {
+     "at": 102.6,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": 2.75,
+       "width": 5.2,
+       "add": -8,
+       "perPoint": 6.42,
+       "max": 18
+      },
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "add": 6
+      }
+     ]
+    },
+    {
+     "at": 108.6,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 86,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.233,
+     "biteScale": 0.062
+    },
+    {
+     "at": 122.6,
+     "kind": "barrel",
+     "x": -3.4,
+     "hp": 100,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 5
+     }
+    },
+    {
+     "at": 126.6,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 80,
+     "x": 2.2,
+     "width": 6.2,
+     "depth": 5.6,
+     "hpScale": 0.302,
+     "biteScale": 0.266
+    },
+    {
+     "at": 129.6,
+     "kind": "barrel",
+     "x": -3.4,
+     "hp": 115,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 5
+     }
+    },
+    {
+     "at": 136.6,
+     "kind": "barrel",
+     "x": -3.4,
+     "hp": 125,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "fireRate": 0.15
+     }
+    },
+    {
+     "at": 142.6,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 100,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.276,
+     "biteScale": 0.07
+    },
+    {
+     "at": 156.6,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": 2.75,
+       "width": 5.2,
+       "mult": 1.5
+      },
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "add": 9
+      }
+     ]
+    },
+    {
+     "at": 162.6,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.321,
+     "biteScale": 0.087
+    },
+    {
+     "at": 176.6,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 180,
+     "x": 0,
+     "width": 10.4,
+     "depth": 7.5,
+     "hpScale": 0.574,
+     "biteScale": 0.26
+    },
+    {
+     "at": 180.4,
+     "kind": "horde",
+     "enemy": "bloater",
+     "count": 2,
+     "x": 0,
+     "width": 8,
+     "depth": 2.5,
+     "hpScale": 0.89,
+     "biteScale": 0.623
+    },
+    {
+     "at": 190.1,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.321,
+     "biteScale": 0.087
+    },
+    {
+     "at": 206.1,
+     "kind": "barrel",
+     "x": 3.0,
+     "hp": 350,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 11
+     },
+     "group": 1
+    },
+    {
+     "at": 206.1,
+     "kind": "barrel",
+     "x": -3.0,
+     "hp": 350,
+     "style": "tires",
+     "radius": 1.1,
+     "reward": {
+      "weapon": "rocket"
+     },
+     "group": 1
+    },
+    {
+     "at": 212.1,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.497,
+     "biteScale": 0.087
+    },
+    {
+     "at": 226.1,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": 3.7,
+       "width": 3.5,
+       "add": 11
+      },
+      {
+       "x": 0,
+       "width": 3.5,
+       "add": -26,
+       "perPoint": 10.76,
+       "max": 40
+      },
+      {
+       "x": -3.7,
+       "width": 3.5,
+       "add": -13
+      }
+     ]
+    },
+    {
+     "at": 232.1,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.708,
+     "biteScale": 0.131
+    },
+    {
+     "at": 246.1,
+     "kind": "horde",
+     "enemy": "sprinter",
+     "count": 24,
+     "x": 0,
+     "width": 10.4,
+     "depth": 3,
+     "hpScale": 2.809,
+     "biteScale": 1.64
+    },
+    {
+     "at": 252.1,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 200,
+     "x": 0,
+     "width": 10.4,
+     "depth": 8.4,
+     "hpScale": 0.944,
+     "biteScale": 0.472
+    },
+    {
+     "at": 254.1,
+     "kind": "barrel",
+     "x": -2.2,
+     "hp": 65,
+     "style": "bomb",
+     "radius": 1.0,
+     "reward": {
+      "blast": 450
+     }
+    },
+    {
+     "at": 266.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.708,
+     "biteScale": 0.131
+    },
+    {
+     "at": 282.5,
+     "kind": "barrel",
+     "x": 0,
+     "hp": 65,
+     "style": "bomb",
+     "radius": 1.0,
+     "reward": {
+      "blast": 670
+     }
+    },
+    {
+     "at": 282.5,
+     "kind": "barrel",
+     "x": -3.6,
+     "hp": 300,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 4
+     }
+    },
+    {
+     "at": 282.5,
+     "kind": "barrel",
+     "x": 3.6,
+     "hp": 310,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 4
+     }
+    },
+    {
+     "at": 286.5,
+     "kind": "barrel",
+     "x": -2.6,
+     "hp": 330,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 4
+     }
+    },
+    {
+     "at": 286.5,
+     "kind": "barrel",
+     "x": 0,
+     "hp": 75,
+     "style": "bomb",
+     "radius": 1.0,
+     "reward": {
+      "blast": 750
+     }
+    },
+    {
+     "at": 286.5,
+     "kind": "barrel",
+     "x": 2.6,
+     "hp": 340,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 4
+     }
+    },
+    {
+     "at": 290.5,
+     "kind": "barrel",
+     "x": -2.6,
+     "hp": 350,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 4
+     }
+    },
+    {
+     "at": 290.5,
+     "kind": "barrel",
+     "x": 0,
+     "hp": 360,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 4
+     }
+    },
+    {
+     "at": 290.5,
+     "kind": "barrel",
+     "x": 2.6,
+     "hp": 370,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 4
+     }
+    },
+    {
+     "at": 296.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 0.889,
+     "biteScale": 0.172
+    },
+    {
+     "at": 310.5,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "add": -45,
+       "perPoint": 11.04,
+       "max": 70
       },
       {
        "x": 2.75,
@@ -1402,91 +2737,586 @@
      ]
     },
     {
-     "at": 528.0,
+     "at": 316.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 1.224,
+     "biteScale": 0.25
+    },
+    {
+     "at": 330.5,
+     "kind": "barrel",
+     "x": 3.4,
+     "hp": 520,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 15
+     }
+    },
+    {
+     "at": 334.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 130,
+     "x": -2.2,
+     "width": 6.2,
+     "depth": 9.1,
+     "hpScale": 1.57,
+     "biteScale": 0.923
+    },
+    {
+     "at": 337.5,
+     "kind": "barrel",
+     "x": 3.4,
+     "hp": 560,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "damage": 0.2
+     }
+    },
+    {
+     "at": 344.5,
+     "kind": "barrel",
+     "x": 3.4,
+     "hp": 620,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 16
+     }
+    },
+    {
+     "at": 350.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 1.553,
+     "biteScale": 0.295
+    },
+    {
+     "at": 364.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 260,
+     "x": 0,
+     "width": 10.4,
+     "depth": 10.9,
+     "hpScale": 1.792,
+     "biteScale": 0.816
+    },
+    {
+     "at": 369.9,
+     "kind": "horde",
+     "enemy": "bloater",
+     "count": 4,
+     "x": 0,
+     "width": 8,
+     "depth": 2.5,
+     "hpScale": 3.082,
+     "biteScale": 2.121
+    },
+    {
+     "at": 381.4,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 1.553,
+     "biteScale": 0.295
+    },
+    {
+     "at": 397.4,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": -3.7,
+       "width": 3.5,
+       "mult": 1.25
+      },
+      {
+       "x": 0,
+       "width": 3.5,
+       "add": -75,
+       "perPoint": 12.33,
+       "max": 105
+      },
+      {
+       "x": 3.7,
+       "width": 3.5,
+       "mult": 0.5
+      }
+     ]
+    },
+    {
+     "at": 403.4,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 2.051,
+     "biteScale": 0.409
+    },
+    {
+     "at": 417.4,
+     "kind": "barrel",
+     "x": -3.0,
+     "hp": 1600,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 40
+     },
+     "group": 2
+    },
+    {
+     "at": 417.4,
+     "kind": "barrel",
+     "x": 3.0,
+     "hp": 1600,
+     "style": "tires",
+     "radius": 1.1,
+     "reward": {
+      "weapon": "rocket"
+     },
+     "group": 2
+    },
+    {
+     "at": 423.4,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 2.411,
+     "biteScale": 0.409
+    },
+    {
+     "at": 437.4,
      "kind": "horde",
      "enemy": "sprinter",
      "count": 30,
      "x": 0,
-     "width": 10,
-     "depth": 2,
-     "hpScale": 6.85
+     "width": 10.4,
+     "depth": 3,
+     "hpScale": 7.655,
+     "biteScale": 3.0
     },
     {
-     "at": 548.0,
-     "kind": "barrel",
-     "x": -3.8,
-     "hp": 790,
-     "style": "drum",
-     "reward": {
-      "troops": 40
-     }
-    },
-    {
-     "at": 548.0,
-     "kind": "barrel",
-     "x": 3.8,
-     "hp": 1000,
-     "style": "tires",
-     "reward": {
-      "damage": 0.3
-     }
-    },
-    {
-     "at": 578.0,
+     "at": 443.4,
      "kind": "horde",
      "enemy": "shambler",
-     "count": 280,
+     "count": 300,
      "x": 0,
-     "width": 10.5,
-     "depth": 15.7,
-     "hpScale": 2.13
+     "width": 10.4,
+     "depth": 12.5,
+     "hpScale": 2.501,
+     "biteScale": 0.98
     },
     {
-     "at": 586.0,
+     "at": 445.4,
      "kind": "barrel",
-     "x": -3,
-     "hp": 185,
+     "x": -2.2,
+     "hp": 230,
      "style": "bomb",
+     "radius": 1.0,
      "reward": {
-      "blast": 240
+      "blast": 1550
      }
     },
     {
-     "at": 586.0,
+     "at": 449.4,
      "kind": "barrel",
-     "x": 3,
-     "hp": 185,
+     "x": 2.2,
+     "hp": 230,
      "style": "bomb",
+     "radius": 1.0,
      "reward": {
-      "blast": 240
+      "blast": 1550
      }
     },
     {
-     "at": 630.0,
+     "at": 461.9,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 2.411,
+     "biteScale": 0.409
+    },
+    {
+     "at": 477.9,
+     "kind": "barrel",
+     "x": 0,
+     "hp": 230,
+     "style": "bomb",
+     "radius": 1.0,
+     "reward": {
+      "blast": 2300
+     }
+    },
+    {
+     "at": 477.9,
+     "kind": "barrel",
+     "x": -3.6,
+     "hp": 1050,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 10
+     }
+    },
+    {
+     "at": 477.9,
+     "kind": "barrel",
+     "x": 3.6,
+     "hp": 1050,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 10
+     }
+    },
+    {
+     "at": 481.9,
+     "kind": "barrel",
+     "x": -2.6,
+     "hp": 1100,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 10
+     }
+    },
+    {
+     "at": 481.9,
+     "kind": "barrel",
+     "x": 0,
+     "hp": 250,
+     "style": "bomb",
+     "radius": 1.0,
+     "reward": {
+      "blast": 2500
+     }
+    },
+    {
+     "at": 481.9,
+     "kind": "barrel",
+     "x": 2.6,
+     "hp": 1150,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 10
+     }
+    },
+    {
+     "at": 485.9,
+     "kind": "barrel",
+     "x": -2.6,
+     "hp": 1150,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 10
+     }
+    },
+    {
+     "at": 485.9,
+     "kind": "barrel",
+     "x": 0,
+     "hp": 1200,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 10
+     }
+    },
+    {
+     "at": 485.9,
+     "kind": "barrel",
+     "x": 2.6,
+     "hp": 1200,
+     "style": "drum",
+     "radius": 1.0,
+     "reward": {
+      "troops": 10
+     }
+    },
+    {
+     "at": 491.9,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 2.909,
+     "biteScale": 0.509
+    },
+    {
+     "at": 505.9,
+     "kind": "barrel",
+     "x": -3.4,
+     "hp": 1250,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 25
+     }
+    },
+    {
+     "at": 509.9,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 150,
+     "x": 2.2,
+     "width": 6.2,
+     "depth": 10.5,
+     "hpScale": 3.447,
+     "biteScale": 1.63
+    },
+    {
+     "at": 512.9,
+     "kind": "barrel",
+     "x": -3.4,
+     "hp": 1300,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "fireRate": 0.2
+     }
+    },
+    {
+     "at": 519.9,
+     "kind": "barrel",
+     "x": -3.4,
+     "hp": 1450,
+     "style": "drum",
+     "radius": 1.1,
+     "reward": {
+      "troops": 27
+     }
+    },
+    {
+     "at": 526.4,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 3.529,
+     "biteScale": 0.584
+    },
+    {
+     "at": 539.9,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": 2.75,
+       "width": 5.2,
+       "add": -145,
+       "perPoint": 16.63,
+       "max": 175
+      },
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "add": 60
+      }
+     ]
+    },
+    {
+     "at": 545.9,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 4.436,
+     "biteScale": 0.765
+    },
+    {
+     "at": 559.9,
+     "kind": "horde",
+     "enemy": "sprinter",
+     "count": 20,
+     "x": 0,
+     "width": 10.4,
+     "depth": 3,
+     "hpScale": 21.124,
+     "biteScale": 3.0
+    },
+    {
+     "at": 565.9,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 340,
+     "x": 0,
+     "width": 10.4,
+     "depth": 14.2,
+     "hpScale": 4.349,
+     "biteScale": 1.619
+    },
+    {
+     "at": 573.0,
+     "kind": "horde",
+     "enemy": "bloater",
+     "count": 4,
+     "x": 0,
+     "width": 8,
+     "depth": 2.5,
+     "hpScale": 8.802,
+     "biteScale": 3.0
+    },
+    {
+     "at": 586.1,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 4.436,
+     "biteScale": 0.765
+    },
+    {
+     "at": 602.1,
      "kind": "gates",
      "gates": [
       {
        "x": -2.75,
        "width": 5.2,
-       "add": -50,
-       "perPoint": 9.79,
-       "max": 100
+       "mult": 1.3
       },
       {
        "x": 2.75,
        "width": 5.2,
-       "add": 40
+       "add": 75
       }
      ]
     },
     {
-     "at": 662.0,
+     "at": 608.1,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 5.49,
+     "biteScale": 0.983
+    },
+    {
+     "at": 622.1,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 200,
+     "x": 0,
+     "width": 10.4,
+     "depth": 8.4,
+     "hpScale": 4.88,
+     "biteScale": 3.0
+    },
+    {
+     "at": 624.1,
+     "kind": "barrel",
+     "x": -2.2,
+     "hp": 520,
+     "style": "bomb",
+     "radius": 1.0,
+     "reward": {
+      "blast": 3500
+     }
+    },
+    {
+     "at": 628.1,
+     "kind": "barrel",
+     "x": 2.2,
+     "hp": 520,
+     "style": "bomb",
+     "radius": 1.0,
+     "reward": {
+      "blast": 3500
+     }
+    },
+    {
+     "at": 636.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 5.49,
+     "biteScale": 0.983
+    },
+    {
+     "at": 652.5,
+     "kind": "gates",
+     "gates": [
+      {
+       "x": 2.75,
+       "width": 5.2,
+       "add": -145,
+       "perPoint": 20.5,
+       "max": 195
+      },
+      {
+       "x": -2.75,
+       "width": 5.2,
+       "add": 75
+      }
+     ]
+    },
+    {
+     "at": 674.5,
      "kind": "boss",
      "boss": "wrecker",
-     "hpScale": 1.085
+     "hpScale": 6.16,
+     "squad": 600
+    },
+    {
+     "at": 680.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 120,
+     "x": 0,
+     "width": 10.2,
+     "depth": 6,
+     "hpScale": 6.468,
+     "biteScale": 1.192
+    },
+    {
+     "at": 690.5,
+     "kind": "horde",
+     "enemy": "shambler",
+     "count": 240,
+     "x": 0,
+     "width": 10.4,
+     "depth": 11,
+     "hpScale": 8.983,
+     "biteScale": 0.447
     }
    ],
-   "par": 9500
+   "par": 38000
   }
  ]
 }

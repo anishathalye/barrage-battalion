@@ -59,6 +59,8 @@ public struct Gate {
     public var born: Int
 
     public var shootable: Bool { perPoint > 0 }
+    /// Maxed gates let fire pass through to whatever stands behind.
+    var absorbs: Bool { shootable && !used && value < maxValue }
     public var isGood: Bool { mult > 0 ? mult >= 1 : value >= 0 }
     public func apply(_ n: Int) -> Int {
         if mult > 0 { return Swift.max(mult >= 1 ? n : 0, Int((Float(n) * mult).rounded())) }
@@ -79,6 +81,9 @@ public struct Barrel {
     public var alive: Bool
     public var lastHit: Int
     public var born: Int
+    /// Tick at which a bomb caught in another blast goes off.
+    public var fuse: Int = 0
+    public var group: Int = 0
 }
 
 public struct Enemy {
@@ -94,6 +99,7 @@ public struct Enemy {
     public var active: Bool
     public var alive: Bool
     public var lastHit: Int
+    public var bite: Float = 1
 }
 
 public struct Projectile {
@@ -139,6 +145,8 @@ public struct Boss {
     public var armLastHit: Int
     public var crush: Float
     public var hpScale: Float
+    public var escort: Float = 0
+    public var squadScale: Float = 1
 
     public var hasArm: Bool { armHP > 0 }
 }
@@ -153,6 +161,7 @@ public enum SimEvent {
     case hitBarrel(id: Int, x: Float, z: Float)
     case barrelBroken(barrel: Barrel)
     case barrelCrash(barrel: Barrel)
+    case barrelForfeited(barrel: Barrel)
     case gateTick(id: Int, value: Int, x: Float, z: Float)
     case gateFlipped(id: Int, x: Float, z: Float)
     case gateTaken(gate: Gate, delta: Int)
@@ -187,5 +196,6 @@ public struct Stats {
     public var bossSeconds: Float = 0
     public var weaponsTaken: [Int] = []
     public var timeline: [Int] = []
+    public var rewards = 0
     public init() {}
 }

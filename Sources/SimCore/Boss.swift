@@ -81,11 +81,23 @@ extension Simulation {
         if gap > def.minDistance && b.mode != .windup { b.z -= ph.speed * dt }
         if b.mode != .windup { b.x += clamp(squadX * 0.5 - b.x, -1.2 * dt, 1.2 * dt) }
         if gap <= def.minDistance + 0.05 {
-            b.crush += max(2, Float(max(stats.squadAtBoss, 10)) * def.crushPerSecond) * dt
+            b.crush += max(2, 100 * b.squadScale * def.crushPerSecond) * dt
             if b.crush >= 1 {
                 let n = Int(b.crush)
                 b.crush -= Float(n)
                 removeSoldiers(n, cause: .crush, near: (b.x, b.z))
+            }
+        }
+
+        if let e = def.escort, let rate = def.escortPerSecond, let ei = content.enemyIndex(e) {
+            b.escort += rate * dt * (1 + Float(b.phase) * 0.25)
+            if b.escort >= 20 {
+                b.escort -= 20
+                if enemies.count < 420 {
+                    spawnHorde(def: ei, n: 20, x: rng.range(-1, 1), z: max(squadZ + 15, b.z + 3),
+                               width: rules.roadHalfWidth * 1.9, depth: 1.6, hpScale: b.hpScale * (def.summonScale ?? 2),
+                               active: true, biteScale: escortBite(def, b))
+                }
             }
         }
 
@@ -122,6 +134,10 @@ extension Simulation {
         updateHazards()
     }
 
+    /// Escort bites and supply drops are authored for a squad of 100. Each stage fixes the
+    /// scale in its data, so the numbers never depend on how the player is doing.
+    func escortBite(_ def: BossDef, _ b: Boss) -> Float { (def.summonBite ?? 1) * b.squadScale }
+
     func addHazard(x: Float, half: Float, hitAt: Int, loss: Float) {
         let lim = rules.roadHalfWidth - half
         let cx = clamp(x, -lim, lim)
@@ -149,19 +165,29 @@ extension Simulation {
 
     func finishAttack(_ a: AttackDef, boss b: Boss) {
         let def = content.bosses[b.def]
-        let front = max(b.z - def.radius, squadZ + 15)
+        let front = max(b.z - def.radius - 1, squadZ + 13)
         switch a.kind {
         case .summon:
             let n = a.count ?? 10
-            spawnHorde(def: content.enemyIndex(a.enemy ?? "") ?? 0, n: n, x: 0, z: max(squadZ + 12, b.z - 1),
-                       width: rules.roadHalfWidth * 1.8, depth: max(2, Float(n) / 8), hpScale: b.hpScale * (def.summonScale ?? 2), active: true)
+            spawnHorde(def: content.enemyIndex(a.enemy ?? "") ?? 0, n: n, x: 0, z: max(squadZ + 11, b.z - 2),
+                       width: rules.roadHalfWidth * 1.8, depth: max(2, Float(n) / 20), hpScale: b.hpScale * (def.summonScale ?? 2),
+                       active: true, biteScale: escortBite(def, b))
         case .dropGates:
-            let gs = (a.gates ?? []).map { g -> GateDef in var g = g; g.perPoint = g.perPoint.map { $0 * b.hpScale }; return g }
-            spawnGates(gs, z: front, drift: 4.5)
+            let k = b.squadScale
+            let gs = (a.gates ?? []).map { g -> GateDef in
+                var g = g
+                g.perPoint = g.perPoint.map { $0 * b.hpScale / k }
+                g.add = g.add.map { Int((Float($0) * k).rounded()) }
+                g.max = g.max.map { Int((Float($0) * k).rounded()) }
+                return g
+            }
+            spawnGates(gs, z: front, drift: 4)
         case .dropBarrel:
             let side: Float = squadX > 0 ? -3 : 3
+            var r = a.reward ?? RewardDef()
+            r.troops = r.troops.map { Int((Float($0) * b.squadScale).rounded()) }
             spawnBarrel(x: side, z: front, hp: (a.hp ?? 100) * b.hpScale, style: .drum,
-                        radius: 1.15, reward: a.reward ?? RewardDef(), drift: 3.5)
+                        radius: 1.15, reward: r, drift: 3)
         default: break
         }
     }
