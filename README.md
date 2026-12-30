@@ -31,11 +31,19 @@ You need a Mac with Xcode 15 or later and an iPhone on iOS 17 or later. A free A
 
 The script finds your team and phone, picks a unique bundle identifier, and saves both in `Config/Local.xcconfig`, which git ignores. Pass `--team ID`, `--device UDID`, or `--bundle-id ID` to choose them yourself.
 
+If `xcode-select` points at the Command Line Tools, the script finds an installed Xcode in `/Applications` or `~/Applications` and uses it without changing your system setting. To pick a specific Xcode, set `DEVELOPER_DIR=/path/to/Xcode.app/Contents/Developer`.
+
 Apps signed with a free account expire after seven days. Run `scripts/install.sh` again to renew; your saved scores stay.
 
 ### Installing from Xcode
 
-Open `BarrageBattalion.xcodeproj`, select the **BarrageBattalion** target, and under **Signing & Capabilities** choose your team and enter a unique bundle identifier. Then pick your iPhone as the destination and press Run.
+```sh
+scripts/install.sh --xcode
+```
+
+This creates `BarrageBattalion.xcodeproj` and opens it. Select the **BarrageBattalion** target, and under **Signing & Capabilities** choose your team and enter a unique bundle identifier. Then pick your iPhone as the destination and press Run.
+
+Git ignores that project, so signing changes made in Xcode stay out of tracked files and `git pull` keeps working. Run the same command after pulling to pick up project changes. Each run moves the team and bundle identifier you chose into `Config/Local.xcconfig` and resets the rest of the project from the template in `Config/XcodeProject`.
 
 ## Run in the Simulator
 
@@ -75,7 +83,7 @@ python3 tools/build_content.py              # Content/content.json
 blender -b --python tools/build_models.py   # App/Resources/models.bin
 python3 tools/build_audio.py                # App/Resources/audio.bin (needs numpy)
 swift tools/build_icon.swift                # app icon
-xcodegen                                    # Xcode project, after adding source files
+scripts/generate-project.sh                 # Xcode project template, after adding source files (needs xcodegen)
 ```
 
 ### Debug launch options
