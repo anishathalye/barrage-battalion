@@ -1,301 +1,378 @@
 #!/usr/bin/env python3
-"""Synthesizes every sound effect and music stem. Requires numpy.
+"""Builds every sound effect and music stem from the CC0 samples in assets/audio.
+
+Requires numpy and ffmpeg. Sources are credited in assets/audio/CREDITS.md.
 
 Writes App/Resources/audio.bin: 'BBAS', u32 rate, u32 count, then per sound
 u32 name length, name (padded to 4), u32 sample count, int16 samples (padded to 4).
-Pass --wav DIR to also dump individual WAV files for auditioning.
+Run with any Python that has numpy. Pass --wav DIR to also dump individual WAV files for auditioning.
 """
-import os, sys, struct, wave
+import os, re, sys, struct, wave
 import numpy as np
+from audio_dsp import (ROOT, SR, SAMPLES, USED, n_, T, noise, raw, rate, glide, filt, fade, cut, decay, gain,
+                       sat, body, comp, mix, sfx, thump, room, verb, master, loudness, peak, note, perc, swell)
+import audio_music
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SR = 24000
-rng = np.random.default_rng(7)
+# Active RMS above 150 Hz. Existing sounds keep the loudness of the earlier
+# synthesized bank (averaged per variant family); new sounds sit beside their peers.
+LEVEL = {
+    'rifle': 0.303, 'mini': 0.289, 'rocket': 0.151, 'boom': 0.265, 'bigboom': 0.197, 'hit': 0.104,
+    'kill': 0.197, 'clang': 0.106, 'thud': 0.164, 'drum': 0.323, 'tires': 0.156, 'crash': 0.434,
+    'tick': 0.163, 'flip': 0.224, 'gate': 0.224, 'badgate': 0.212, 'pop': 0.162, 'powerup': 0.172,
+    'dodge': 0.191, 'hurt': 0.164, 'roar': 0.200, 'groan': 0.234, 'warn': 0.314, 'slam': 0.191,
+    'step': 0.08,  # old value 0.046; that sound was nearly all sub-bass
+    'win': 0.164, 'lose': 0.182, 'click': 0.165, 'start': 0.188,
+    'attach': 0.17, 'perk': 0.17, 'reinforce': 0.18, 'sacrifice': 0.18, 'shatter': 0.15,
+    'detonate': 0.24, 'zap': 0.13, 'cannon': 0.26, 'whistle': 0.14, 'clear': 0.18,
+}
+MUSIC = (0.073, 0.097, 0.093)
 bank = {}
 
 
-def T(d): return np.arange(int(d * SR)) / SR
-def noise(d): return rng.uniform(-1, 1, int(d * SR))
-def env(d, a=0.002, k=10.0):
-    t = T(d)
-    return np.minimum(1, t / max(a, 1e-4)) * np.exp(-t * k)
-def adsr(d, a=0.01, r=0.05):
-    t = T(d)
-    return np.clip(np.minimum(t / a, (d - t) / r), 0, 1)
+def family(name): return re.sub(r'\d+$', '', name)
 
 
-def filt(x, lo=0, hi=SR / 2, tilt=0.0):
-    X = np.fft.rfft(x)
-    f = np.fft.rfftfreq(len(x), 1 / SR) + 1e-3
-    g = np.ones_like(f)
-    if lo: g *= 1 / (1 + (lo / f) ** 4)
-    if hi < SR / 2: g *= 1 / (1 + (f / hi) ** 4)
-    if tilt: g *= (f / 500) ** tilt
-    return np.fft.irfft(X * g, len(x))
+def save(name, x, lo=120, hi=0, drive=0.0, squeeze=0.0, k=0.0, hold=0.0, out=None, eq=(), clip=3.0):
+    """Filter, compress, shape the decay and master one effect into the bank.
+
+    squeeze is the compressor threshold in dB below the peak (0 = off); k is a decay
+    rate applied after compression so percussive sounds keep a clean tail."""
+    x = filt(np.asarray(x, float), lo, hi, eq=eq)
+    if squeeze: x = comp(x, -squeeze, 3.5, 0.05)
+    if drive: x = sat(x, drive)
+    if k: x = decay(x, k, hold)
+    d = len(x) / SR
+    x = fade(x, out if out is not None else min(0.25, d * 0.2), 0.0008)
+    y = master(x, LEVEL[family(name)], clip=clip)
+    bank[name] = fade(y, min(0.01, d * 0.1), 0)
 
 
-def sweep(d, f0, f1, k=8.0, shape='sin'):
-    t = T(d)
-    f = f1 + (f0 - f1) * np.exp(-t * k)
-    ph = 2 * np.pi * np.cumsum(f) / SR
-    if shape == 'sin': return np.sin(ph)
-    if shape == 'saw': return 2 * ((ph / (2 * np.pi)) % 1) - 1
-    return np.sign(np.sin(ph))
+def heavy(name, d, r=1.0, amt=0.4, hi=0, k=0.0, start=0.0):
+    """A bass-heavy recording with its weight moved up into the phone band."""
+    x = body(rate(raw('sfx/' + name), r), amt)
+    x = cut(filt(x, 130, hi), d, start)
+    return gain(decay(x, k) if k else x)
 
 
-def tone(d, f, shape='sin', det=0.0):
-    t = T(d)
-    if shape == 'sin': return np.sin(2 * np.pi * f * t)
-    if shape == 'tri': return 2 * np.abs(2 * ((f * t) % 1) - 1) - 1
-    out = np.zeros_like(t)
-    for dd in ((-det, 0, det) if det else (0,)):
-        ph = (f * (1 + dd) * t + rng.uniform()) % 1
-        out += (2 * ph - 1) if shape == 'saw' else np.where(ph < 0.5, 1.0, -1.0)
-    return out / (3 if det else 1)
+def fx(name, d=None, **kw):
+    """An effect sample leveled to match orchestral notes."""
+    return sfx(name, d, **kw) * 0.5
 
 
-def mix(d, *parts):
-    out = np.zeros(int(d * SR))
-    for at, p in parts:
-        i = int(at * SR)
-        n = min(len(p), len(out) - i)
-        if n > 0: out[i:i + n] += p[:n]
-    return out
+def score(d, events, amt=0.25, dec=1.3):
+    """events: (time, signal, gain). Returns a fixed-length mix with reverb."""
+    x = verb(mix(d, *events), amt, dec)[:n_(d)]
+    return fade(x, min(0.6, d * 0.3), 0.002)
 
 
-def verb(x, amt=0.2, dec=0.4):
-    n = int(dec * SR)
-    ir = rng.uniform(-1, 1, n) * np.exp(-np.arange(n) / SR * 6 / dec)
-    ir = filt(ir, 200, 4000)
-    ir /= np.sqrt((ir ** 2).sum())
-    L = len(x) + n
-    w = np.fft.irfft(np.fft.rfft(x, L) * np.fft.rfft(ir, L), L)
-    return np.pad(x, (0, n)) + w * amt
+def chord(t, inst, notes, d, g=1.0, rel=0.2, att=0.0):
+    return [(t, note(inst, n, d, rel, att), g) for n in notes]
 
 
-def save(name, x, gain=0.9, fade=True):
-    x = np.asarray(x, float)
-    if fade:
-        n = min(len(x), int(0.01 * SR))
-        x = x.copy(); x[-n:] *= np.linspace(1, 0, n)
-    pk = np.abs(x).max() or 1
-    bank[name] = x / pk * gain
+def arp(t, inst, notes, step, d=0.4, g=1.0, rel=0.3):
+    return [(t + i * step, note(inst, n, d, rel), g) for i, n in enumerate(notes)]
 
 
-def midi(n): return 440 * 2 ** ((n - 69) / 12)
+def line(t, inst, seq, g=1.0, rel=0.12):
+    """seq: (midi or None, seconds)."""
+    ev = []
+    for n, d in seq:
+        if n is not None: ev.append((t, note(inst, n, d * 0.92, rel), g))
+        t += d
+    return ev
 
 
-def bell(d, f, k=8):
-    t = T(d)
-    return (np.sin(2 * np.pi * f * t) + 0.4 * np.sin(2 * np.pi * f * 2 * t) * np.exp(-t * k) + 0.2 * np.sin(2 * np.pi * f * 3.01 * t) * np.exp(-t * k * 2)) * env(d, 0.003, k)
+def hit(name, r=1.0, d=None): return body(perc(name, r, d), 0.4)
 
 
-def brass(d, f, bright=2500, a=0.03):
-    x = tone(d, f, 'saw', 0.006)
-    t = T(d)
-    dark, lit = filt(x, 80, 600), filt(x, 80, bright)
-    e = np.exp(-t * 5) * 0.7 + 0.3
-    return (dark * (1 - e) + lit * e) * adsr(d, a, min(0.12, d / 3))
+TIMP_D = 1.21  # timpani1 rings near 121 Hz; this tunes it to D3
 
 
 # ------------------------------------------------------------------ weapons
-for i in range(3):
-    d = 0.22
-    crack = filt(noise(d), 900, 7000) * env(d, 0.0005, 60)
-    body = filt(noise(d), 150, 1800 + i * 300) * env(d, 0.001, 24)
-    thump = sweep(d, 260 + i * 20, 70, 40) * env(d, 0.001, 30)
-    save(f'rifle{i}', np.tanh(2.5 * (crack * 0.9 + body * 1.6 + thump * 0.8)), 0.8)
-for i in range(2):
-    d = 0.1
-    crack = filt(noise(d), 1200, 6000) * env(d, 0.0005, 80)
-    body = filt(noise(d), 200, 2200) * env(d, 0.001, 45)
-    thump = sweep(d, 220 + i * 30, 90, 50) * env(d, 0.001, 45)
-    save(f'mini{i}', np.tanh(2.5 * (crack + body * 1.8 + thump)), 0.7)
-d = 0.6
-t = T(d)
-wh = filt(noise(d), 400, 3500) * np.sin(np.pi * np.minimum(1, t / d)) ** 0.7 * np.exp(-t * 3)
-save('rocket', wh * 1.5 + sweep(d, 200, 60, 15) * env(d, 0.002, 14) + filt(noise(d), 100, 1500) * env(d, 0.001, 20))
+SOFT = [(3500, -3, 0.8)]  # tame the harsh band on sounds that repeat constantly
+PRESENCE = [(300, -3, 0.7), (1100, 3, 0.9)]
 
 
-def boom(d, k, lo=900):
+def gunshot(s, d, r, hi, dec, tail, f0, th):
+    """A recorded shot extended by a short reflection of itself."""
+    x = filt(rate(raw('sfx/' + s), r), 140, hi, eq=[(260, 3, 0.6), (3500, -3, 0.7)])
+    x = gain(cut(x, 0.08, out=0.04))
+    return mix(d, (0, x), (0, gain(room(x, dec)[:n_(d)]), tail), (0, thump(0.1, f0, 190, 35, 30), th))
+
+
+for i, (s, r) in enumerate([('ak0', 1.0), ('ak1', 0.96), ('ak2', 1.04), ('ar0', 1.0), ('ar1', 0.95)]):
+    x = gunshot(s, 0.2, r, 7000, 0.3, 0.7, 360 + 10 * i, 0.35)
+    save(f'rifle{i}', x, lo=140, hi=7500, squeeze=16, drive=2.0, k=20, hold=0.01, clip=4, out=0.06)
+for i, (s, r) in enumerate([('m45_0', 1.05), ('m45_1', 1.0), ('m45_2', 1.1), ('ppsh0', 1.0)]):
+    x = gunshot(s, 0.1, r, 5000 if s == 'ppsh0' else 5500, 0.2, 0.8, 340 + 15 * i, 0.3)
+    save(f'mini{i}', x, lo=160, hi=6500, squeeze=16, drive=2.0, k=30, hold=0.008, clip=4, out=0.03)
+
+d = 0.65
+x = mix(d, (0, heavy('rocket', d, 1.0, 0.4)), (0.02, sfx('air', d, 0.6, lo=500, hi=4500, k=4), 0.3),
+        (0, thump(0.2, 300, 170, 15, 14), 0.3))
+save('rocket', x, lo=130, hi=7000, squeeze=8, k=3, hold=0.1, out=0.2)
+
+for i, (c, g) in enumerate([('cannon1', 'shotgun0'), ('cannon2', 'shotgun1'), ('cannon4', 'shotgun0')]):
+    d = 1.1
+    crack = gain(filt(rate(raw('sfx/' + g), 0.75 + 0.04 * i), 150, 6000)[:n_(0.3)])
+    x = mix(d, (0, fade(crack, 0.15), 1.0), (0, heavy(c, d, 0.85, 0.4)),
+            (0, heavy('sea_cannon', d, 1.0 + 0.06 * i, 1.0, hi=3000), 0.4),
+            (0, thump(0.35, 300, 160, 14, 9), 0.35))
+    eq = [(300, -4, 0.7), (1500, 5, 1.0)] if c == 'cannon2' else [(300, -2, 0.7)]
+    save(f'cannon{i}', verb(x, 0.15, 0.8)[:n_(d)], lo=120, hi=7000, squeeze=14, drive=1.8, k=3.5, hold=0.08, eq=eq, out=0.35)
+
+# ------------------------------------------------------------------ explosions
+for i, (b, r) in enumerate([('bang1', 0.9), ('bang4', 0.88), ('bang7', 0.92), ('bang9', 0.86)]):
+    d = 0.85
+    x = mix(d, (0, heavy(b, d, r, 0.3)), (0, heavy('grenade', d, 1.0 + 0.05 * i, 0.4), 0.6),
+            (0, thump(0.3, 280, 160, 12, 10), 0.25))
+    save(f'boom{i}', x, lo=130, hi=5500, squeeze=12, drive=1.8, k=4.5, hold=0.1, eq=PRESENCE + SOFT, out=0.3)
+
+d = 2.8
+x = mix(d, (0, heavy('chunky', d, 1.0, 0.4)), (0, heavy('rocket_boom', 2.2, 0.9, 0.6), 0.5),
+        (0, heavy('bang1', 1.0, 0.8, 0.3), 0.8), (0.15, sfx('rubble', 1.2, 0.8, lo=250, hi=5000), 0.2),
+        (0, thump(0.6, 260, 160, 8, 5), 0.3))
+save('bigboom', verb(x, 0.2, 1.4)[:n_(d)], lo=120, hi=7000, squeeze=8, drive=1.5, k=1.6, hold=0.25, eq=PRESENCE, out=0.8)
+
+for i, (f, e, b) in enumerate([('fire1', 'spark', 'bang2'), ('fire3', 'lightning', 'bang4'), ('fire1', 'electro', 'bang9')]):
+    d = 1.3
+    x = mix(d, (0, heavy(b, 1.0, 0.9, 0.3, k=3), 0.8), (0, heavy(f, d, 1.0 + 0.08 * i, 0.4)),
+            (0, sfx(e, d, 1.0, lo=400, hi=7000, k=2), 0.6),
+            (0.01, sfx('taser', 0.5, 0.5 + 0.05 * i, lo=600, hi=6000, k=6), 0.25),
+            (0, thump(0.3, 300, 160, 12, 9), 0.25))
+    save(f'detonate{i}', x, lo=130, hi=8000, squeeze=12, drive=1.6, k=2.8, hold=0.12, eq=PRESENCE, out=0.4)
+
+for i, (s, st, r) in enumerate([('zap', 0, 0.6), ('zap2', 0, 0.6), ('taser', 0.1, 0.5), ('spark', 0.3, 0.9)]):
+    d = 0.18
     t = T(d)
-    n = noise(d)
-    a = filt(n, 40, lo) * env(d, 0.004, k)
-    b = filt(n, 500, 5000) * env(d, 0.001, k * 4)
-    c = filt(noise(d), 30, 220) * env(d, 0.02, k * 0.7)
-    s = sweep(d, 130, 35, 6) * env(d, 0.002, k * 1.2)
-    cr = filt((rng.uniform(0, 1, len(t)) > 0.997) * rng.uniform(-1, 1, len(t)) * 8, 800, 5000) * env(d, 0.05, k)
-    return np.tanh(3 * (a * 2.5 + b * 0.8 + c * 4 + s * 0.9 + cr * 0.5))
+    buzz = np.sign(np.sin(2 * np.pi * np.cumsum((900 + 80 * i) * np.exp(-t * 12) + 240) / SR))
+    buzz = gain(filt(buzz * (0.6 + 0.4 * np.sin(2 * np.pi * (60 + 8 * i) * t)), 300, 3000))
+    x = mix(d, (0, sfx(s, d, r, lo=400, hi=5000, start=st), 0.8),
+            (0, sfx('spark', d, 1.0 + 0.1 * i, lo=300, hi=5000, start=0.08 * i), 0.8), (0, buzz, 0.4))
+    save(f'zap{i}', x, lo=250, hi=5500, squeeze=14, drive=1.5, k=14, hold=0.02, eq=SOFT, clip=4, out=0.05)
 
-
-save('boom0', boom(0.9, 6)); save('boom1', boom(0.9, 6.5, 1200)); save('bigboom', verb(boom(2.0, 2.8, 1100), 0.25, 0.8))
+# incoming mortar: a falling, breathy whistle over recorded rushing air
+# (the source library has no recorded mortar whistle)
+d = 1.4
+t = T(d)
+u = t / d
+f = 2200 * (750 / 2200) ** (u ** 1.2) * (1 + 0.005 * np.sin(2 * np.pi * 8 * t))
+ph = 2 * np.pi * np.cumsum(f) / SR
+flutter = filt(noise(d), hi=30)
+flutter /= peak(flutter)
+breath = filt(noise(d), hi=90)
+breath /= peak(breath)
+tone = (np.sin(ph) + 0.15 * np.sin(2 * ph)) * (0.85 + 0.15 * flutter) + 0.8 * breath * np.sin(ph)
+air = raw('sfx/air')[:n_(1.6)]
+rush = gain(filt(glide(np.concatenate([air, air[::-1]]), 0.8, 0.35, d), 400, 4500))
+approach = (0.3 + 0.7 * u ** 1.5) * np.minimum(1, t / 0.2)
+save('whistle', (gain(tone) + 0.5 * rush) * approach, lo=300, hi=6000, out=0.06)
 
 # ------------------------------------------------------------------ impacts
-for i in range(2):
+for i, s in enumerate(['punch2', 'punch4', 'punch5', 'meat']):
     d = 0.12
-    save(f'hit{i}', filt(noise(d), 300, 1500 + i * 500) * env(d, 0.001, 45) + sweep(d, 180, 90, 40) * env(d, 0.001, 40) * 0.5, 0.6)
-for i in range(3):
+    x = mix(d, (0, heavy(s, d, 1.15, 0.5, hi=4000)), (0, thump(0.08, 340, 190, 40, 40), 0.25))
+    save(f'hit{i}', x, lo=160, hi=4500, squeeze=8, k=24, hold=0.005, eq=PRESENCE + SOFT, out=0.04)
+for i, (p, sp, y) in enumerate([('punch1', 'splat3', 'yell8'), ('punch3', 'splat2', 'yell9'), ('punch5', 'splat3', 'yell7'), ('meat', 'splat2', 'yell10')]):
     d = 0.25
-    save(f'kill{i}', filt(noise(d), 200, 1400 + i * 300) * env(d, 0.002, 22) * 1.5 + sweep(d, 320 + i * 60, 80, 25) * env(d, 0.002, 20), 0.7)
-for i in range(2):
+    x = mix(d, (0, heavy(p, d, 1.0, 0.4, k=10)), (0, sfx(sp, d, 0.95 + 0.05 * i, lo=250, hi=3500, start=0.02, k=12), 0.5),
+            (0.01, sfx(y, d, 1.0, lo=200, hi=3000, out=0.12), 0.35))
+    save(f'kill{i}', x, lo=150, hi=4500, squeeze=14, drive=1.5, k=10, hold=0.03, eq=SOFT, out=0.08)
+for i, (s, r) in enumerate([('metal4', 1.15), ('metal3', 1.1), ('metal1', 1.1), ('metal_hit', 1.0)]):
     d = 0.18
-    m = sum(tone(d, f * (1 + i * 0.13)) * env(d, 0.001, 30 + j * 8) for j, f in enumerate((620, 1130, 1870, 2740)))
-    save(f'clang{i}', m * 0.4 + filt(noise(d), 1500, 7000) * env(d, 0.0005, 70), 0.6)
-d = 0.12
-save('thud', sweep(d, 160, 80, 40) * env(d, 0.002, 35) + filt(noise(d), 100, 800) * env(d, 0.001, 40), 0.7)
+    save(f'clang{i}', sfx(s, d, r, lo=350, hi=5000), lo=300, hi=5500, k=18, eq=SOFT, out=0.06)
+save('thud', mix(0.13, (0, heavy('thud', 0.13, 0.8, 0.4)), (0, thump(0.1, 300, 180, 35, 30), 0.5)),
+     lo=150, hi=2000, squeeze=12, k=22, hold=0.01)
 
 d = 0.8
-clatter = mix(d, *[(rng.uniform(0, 0.35), sum(tone(0.3, f * rng.uniform(0.8, 1.3)) for f in (410, 733, 1290, 2210)) * env(0.3, 0.001, 18) * 0.3) for _ in range(7)])
-save('drum', np.tanh(1.5 * (clatter + filt(noise(d), 200, 5000) * env(d, 0.001, 12) * 2 + sweep(d, 150, 50, 15) * env(d, 0.002, 10))))
+x = mix(d, (0, heavy('metal_slam', 0.6, 0.9, 0.4)), (0, heavy('metal5', 0.7, 0.85, 0.3), 0.8),
+        (0.03, sfx('metal_fall', 0.7, 0.9, lo=250, hi=6000), 0.6), (0.12, sfx('metal7', 0.6, 1.0, lo=250), 0.4),
+        (0, thump(0.25, 280, 160, 15, 10), 0.35))
+save('drum', x, lo=130, hi=7000, squeeze=16, drive=2.0, k=4, hold=0.12, clip=4)
 d = 0.6
-save('tires', mix(d, *[(j * 0.07, (sweep(0.25, 240 - j * 30, 70, 20) * env(0.25, 0.002, 16) + filt(noise(0.25), 300, 4000) * env(0.25, 0.001, 25))) for j in range(4)]))
-save('crash', np.tanh(2 * (boom(0.8, 7, 1500) + clatter * 1.5)))
+x = mix(d, *[(j * 0.08, heavy(s, 0.3, 0.95 - j * 0.06, 0.4, k=10), 1 - j * 0.12) for j, s in enumerate(['thud', 'thud3', 'thud2', 'boot'])],
+        (0, sfx('air', 0.5, 0.6, lo=800, hi=5000, k=7), 0.25), (0, thump(0.25, 300, 170, 18, 14), 0.4))
+save('tires', x, lo=140, hi=6000, squeeze=12, k=3, hold=0.15)
+d = 0.8
+x = mix(d, (0, heavy('crash', 0.7, 0.85, 0.4)), (0, heavy('sea_hit', d, 1.0, 0.5), 0.9),
+        (0, heavy('slam', 0.5, 0.9, 0.4), 0.8), (0.02, sfx('metal_fall', 0.7, 0.8, lo=250, hi=6000), 0.6),
+        (0, heavy('bang7', d, 0.85, 0.4), 0.7))
+save('crash', x, lo=150, hi=6500, squeeze=22, drive=4.0, k=3, hold=0.2, clip=6)
 
-# ------------------------------------------------------------------ rewards
-save('tick', bell(0.12, 880, 35) + tone(0.12, 1760, 'tri') * env(0.12, 0.001, 60) * 0.3, 0.6)
-save('flip', verb(mix(0.6, *[(j * 0.05, bell(0.4, midi(n), 10)) for j, n in enumerate((72, 76, 79, 84))]), 0.3, 0.5))
-save('gate', verb(mix(0.9, *[(j * 0.045, bell(0.6, midi(n), 7)) for j, n in enumerate((67, 72, 76, 79, 84, 88))],
-                      (0, filt(noise(0.5), 2000, 8000) * adsr(0.5, 0.1, 0.35) * 0.25)), 0.3, 0.6))
-d = 0.6
-save('badgate', filt(sweep(d, 330, 110, 5, 'saw') + sweep(d, 349, 116, 5, 'saw'), 100, 1800) * env(d, 0.005, 5))
-save('pop', sweep(0.08, 400, 900, 50) * env(0.08, 0.002, 45), 0.5)
-d = 1.1
-cock = mix(d, (0, filt(noise(0.05), 1500, 8000) * env(0.05, 0.001, 60)), (0.09, filt(noise(0.08), 800, 6000) * env(0.08, 0.001, 40) + tone(0.08, 900) * env(0.08, 0.001, 50)))
-chord = mix(d, *[(0.12 + j * 0.06, brass(0.7, midi(n), 3500, 0.01) * env(0.7, 0.01, 3)) for j, n in enumerate((60, 67, 72, 76))])
-save('powerup', verb(cock * 1.2 + chord + mix(d, (0.3, bell(0.7, midi(88), 5) * 0.5)), 0.25, 0.5))
-save('dodge', filt(noise(0.4), 800, 5000) * adsr(0.4, 0.12, 0.25) * 0.6 + mix(0.4, (0.05, bell(0.3, midi(84), 12) * 0.5), (0.12, bell(0.28, midi(91), 12) * 0.5)))
-d = 0.2
-save('hurt', filt(sweep(d, 300, 120, 15, 'saw'), 100, 1500) * env(d, 0.003, 16) + filt(noise(d), 200, 1200) * env(d, 0.002, 20), 0.7)
+for i, (a, b, r) in enumerate([('glass', 'ice', 0.9), ('ice2', 'glass2', 0.85), ('glass', 'glass3', 0.78)]):
+    d = 0.7
+    x = mix(d, (0, sfx(a, d, r, lo=300, hi=9000, start=0.0 if i < 2 else 0.05)), (0, sfx(b, d, 0.7, lo=300, hi=8000), 0.6),
+            (0, heavy('rubble', 0.4, 1.1, 0.2, k=8), 0.5))
+    save(f'shatter{i}', x, lo=250, hi=9000, squeeze=14, k=4.5, hold=0.05, eq=[(6000, -3, 0.8)], out=0.25)
 
-# ------------------------------------------------------------------ boss
-def growl(d, f0, f1, rough=30):
-    t = T(d)
-    f = f0 + (f1 - f0) * (t / d) + np.sin(2 * np.pi * 5 * t) * f0 * 0.04
-    f = f * (1 + 0.25 * np.sin(np.pi * t / d))
-    ph = np.cumsum(f) / SR
-    src = (2 * (ph % 1) - 1) + 0.6 * (2 * ((ph * 0.5) % 1) - 1) + rng.uniform(-1, 1, len(t)) * 0.8
-    src *= 0.6 + 0.4 * np.sin(2 * np.pi * rough * t)
-    v = filt(src, 250, 700) * 1.5 + filt(src, 900, 1500) + filt(src, 60, 250) * 1.2 + filt(src, 2000, 3000) * 0.3
-    return np.tanh(v * 3) * adsr(d, d * 0.15, d * 0.5)
+# ------------------------------------------------------------------ rewards and UI
+save('tick', decay(note('marimba', 81, 0.08, 0.05), 25), lo=200, out=0.04)  # A5, 880 Hz
+save('pop', sfx('pop', 0.09, 0.8, lo=250, hi=5000, k=20), lo=250, out=0.03)
+save('click', sfx('click', 0.07, 1.0, lo=300, hi=6000), lo=300, squeeze=14, drive=1.5, k=25, hold=0.01, clip=4, out=0.02)
 
+save('flip', score(1.1, arp(0, 'glock', (81, 86, 90, 93), 0.05, 0.15, 0.8, 0.25) + arp(0, 'harp', (69, 74, 78, 81), 0.05, 0.2, 1.2, 0.25)
+                   + arp(0.05, 'violin_spic', (74, 78, 81), 0.06, 0.15, 0.6), 0.25, 0.8), k=3, hold=0.25, out=0.4)
+save('gate', score(1.5, arp(0, 'harp', (62, 66, 69, 74, 78, 81), 0.045, 0.3, 1.0, 0.3) + arp(0.05, 'glock', (81, 86, 90, 93), 0.07, 0.2, 0.6, 0.3)
+                   + chord(0.1, 'violin_sus', (74, 78, 81), 0.3, 0.45, 0.3, 0.08) + [(0.05, perc('chimes', 1.0, 0.8), 0.2)], 0.25, 1.0),
+     k=3, hold=0.35, out=0.5)
+d = 0.65
+fall = glide(note('trombone_sus', 58, 1.0), 1.0, 0.6, d)
+fall2 = glide(note('trombone_sus', 64, 1.0), 1.0, 0.6, d)
+x = mix(d, (0, fall + fall2), (0, note('trombone_stac', 52, 0.3, 0.2), 1.0), (0, fx('buzz', d, r=0.7, lo=200, hi=2500, k=5), 0.5))
+save('badgate', x, lo=150, hi=4000, k=4, hold=0.08, out=0.2)
 
-save('roar', verb(growl(1.8, 70, 50), 0.3, 0.8))
-save('groan0', growl(0.7, 110, 85, 22), 0.6); save('groan1', growl(0.6, 130, 100, 27), 0.6)
-save('warn', mix(0.7, *[(j * 0.22, filt(tone(0.16, 660, 'sq') + tone(0.16, 880, 'sq'), 300, 3000) * adsr(0.16, 0.01, 0.05)) for j in range(3)]), 0.6)
-d = 1.6
-save('slam', verb(np.tanh(2 * (boom(d, 3.5, 600) + sweep(d, 90, 28, 5) * env(d, 0.002, 3))), 0.2, 0.6))
-save('step', sweep(0.4, 80, 40, 12) * env(0.4, 0.005, 10) + filt(noise(0.4), 40, 300) * env(0.4, 0.005, 12) * 2, 0.7)
+save('powerup', score(1.6, [(0, fx('cock', 0.4, lo=300, hi=8000), 1.2)]
+                      + arp(0.1, 'trumpet_stac', (62, 69, 74), 0.08, 0.15, 1.0, 0.15)
+                      + chord(0.34, 'trumpet_sus', (74, 78), 0.4, 0.8, 0.3) + chord(0.34, 'horn_sus', (57, 62), 0.4, 0.8, 0.3)
+                      + arp(0.38, 'glock', (86, 90, 93), 0.06, 0.3, 0.5) + [(0.34, hit('timpani1', TIMP_D, 0.8), 0.8)], 0.25, 1.1),
+     k=2.5, hold=0.6, out=0.5)
+save('dodge', mix(0.45, (0, fx('swosh', 0.45, r=1.2, lo=300, hi=6000), 1.0), (0, fx('air', 0.4, r=0.6, lo=800, hi=5000, k=6), 0.4),
+                  (0.06, note('glock', 86, 0.1, 0.25), 0.5), (0.13, note('glock', 93, 0.1, 0.22), 0.5)), lo=200, out=0.12)
+save('hurt', mix(0.24, (0, sfx('pain', 0.24, 1.0, lo=200, hi=5000, out=0.08)), (0, heavy('punch1', 0.15, 1.0, 0.4, k=18), 0.6)), lo=160, hi=5000)
 
-# ------------------------------------------------------------------ stingers and UI
-fan = [(0, 67, 0.14), (0.15, 67, 0.14), (0.3, 67, 0.14), (0.45, 72, 0.5), (0.95, 70, 0.2), (1.15, 72, 0.2), (1.35, 76, 1.4)]
-parts = [(a, brass(l, midi(n), 3500)) for a, n, l in fan]
-parts += [(0.45, brass(0.5, midi(n)) * 0.6) for n in (60, 64)] + [(1.35, brass(1.4, midi(n)) * 0.6) for n in (48, 60, 64, 67, 72)]
-parts += [(a, sweep(0.4, 140, 60, 10) * env(0.4, 0.003, 8)) for a in (0.45, 1.35)]
-save('win', verb(mix(2.9, *parts), 0.3, 0.8))
-parts = [(j * 0.35, brass(0.4 if j < 3 else 1.3, midi(n), 1500)) for j, n in enumerate((64, 63, 62, 57))]
-parts += [(1.05, brass(1.3, midi(n), 1000) * 0.7) for n in (45, 52, 60)]
-save('lose', verb(mix(2.5, *parts), 0.3, 0.8))
-save('click', sweep(0.06, 1200, 700, 60) * env(0.06, 0.001, 60), 0.5)
-save('start', verb(mix(1.0, (0, brass(0.15, midi(62))), (0.16, brass(0.15, midi(62))), (0.32, brass(0.6, midi(69))), (0.32, brass(0.6, midi(62)) * 0.7),
-                       (0.32, sweep(0.5, 120, 50, 10) * env(0.5, 0.003, 7))), 0.25, 0.5))
+save('attach', score(0.6, [(0, fx('clip', 0.25, r=0.9, lo=250, hi=8000), 1.0), (0.08, fx('cock', 0.4, r=1.05, lo=250, hi=8000), 1.2),
+                           (0.28, heavy('metal3', 0.2, 0.8, 0.3, k=15) * 0.5, 0.7)] + arp(0.3, 'marimba', (74, 81), 0.06, 0.1, 0.6, 0.15), 0.12, 0.5),
+     lo=150, out=0.15)
+save('perk', score(1.2, arp(0, 'harp', (62, 69, 74, 78), 0.06, 0.3, 1.0) + arp(0.12, 'glock', (86, 90, 93, 98), 0.06, 0.25, 0.6)
+                   + chord(0.15, 'viola_sus', (62, 66, 69), 0.35, 0.5, 0.35, 0.1) + [(0.1, perc('chimes', 1.1, 0.7), 0.2)], 0.28, 1.1),
+     k=2.5, hold=0.45, out=0.4)
+d = 1.8
+rise = cut(raw('sfx/dark'), 0.3)[::-1]
+x = score(d, [(0, gain(fade(rise, 0.02, 0.2), 0.1), 0.8), (0.28, heavy('drain', 1.5, 0.9, 0.4, k=1.5) * 0.5, 0.8),
+              (0.28, fx('splat3', 0.4, r=0.7, lo=200, hi=3000, k=6), 0.5), (0.28, hit('gong', 0.8, 1.5), 0.8),
+              (0.28, hit('taiko1', 0.85, 0.9), 1.2)]
+          + chord(0.28, 'trombone_sus', (50, 56, 57), 0.8, 0.8, 0.5) + chord(0.2, 'cello_sus', (44, 50), 0.9, 0.8, 0.5, 0.1)
+          + chord(0.3, 'violin_sus', (74, 75), 0.6, 0.25, 0.6, 0.2), 0.35, 1.6)
+save('sacrifice', x, lo=130, hi=6000, out=0.6)
 
-# ------------------------------------------------------------------ music: three synced stems, 8 bars at 128 bpm
-BPM = 128
-B = 60 / BPM
-LEN = 32 * B
-N = int(round(LEN * SR))
+# ------------------------------------------------------------------ boss and zombies
+d = 2.6
+x = mix(d, (0, heavy('roar', 2.3, 1.2, 1.0, start=0.1)), (0.0, heavy('growl', 1.8, 0.7, 0.0, hi=4000), 0.7),
+        (0, heavy('growl2', 1.3, 0.75, 0.4), 0.6), (0.05, heavy('mech', 2.0, 0.8, 0.4, hi=4000), 0.4))
+x = x * np.minimum(1, T(d) / 0.1)
+save('roar', verb(x, 0.25, 1.4)[:n_(d)], lo=130, hi=6000, squeeze=10, drive=1.5, k=1.2, hold=0.9, eq=PRESENCE, out=0.7)
+for i, (z, d, r) in enumerate([(4, 0.74, 0.95), (12, 0.7, 0.92), (20, 0.85, 0.95), (21, 0.85, 0.9), (23, 0.75, 0.95)]):
+    save(f'groan{i}', heavy(f'zombie{z}', d, r, 0.3, hi=5000), lo=140, hi=5000, squeeze=14, drive=1.4, out=0.2)
 
+# three warning blasts on a recorded buzzer doubled by brass
+pulse = mix(0.17, (0, fx('buzz', 0.17, r=1.3, lo=300, hi=4000, out=0.03)),
+            (0, note('trumpet_stac', 81, 0.13, 0.04), 1.0), (0, note('trumpet_stac', 75, 0.13, 0.04), 0.8))
+save('warn', mix(0.7, *[(j * 0.22, pulse) for j in range(3)]), lo=250, hi=5000, squeeze=16, drive=2.5, clip=4, out=0.05)
 
-def stem(): return np.zeros(N)
-def put(buf, beat, x, g=1.0):
-    i = int(beat * B * SR) % N
-    x = x * g
-    n = min(len(x), N - i)
-    buf[i:i + n] += x[:n]
-    if n < len(x): buf[:len(x) - n] += x[n:]
+d = 2.2
+x = mix(d, (0, heavy('stomp', 0.8, 0.8, 0.8)), (0, heavy('slam', 0.6, 0.8, 0.5), 0.9), (0, heavy('mech_stop', 1.2, 0.8, 0.5), 0.6),
+        (0, heavy('chunky', d, 0.9, 0.5, hi=3000), 0.7), (0.08, sfx('rubble2', 1.1, 0.8, lo=250, hi=5000), 0.35),
+        (0, thump(0.6, 260, 160, 8, 5), 0.35))
+save('slam', verb(x, 0.2, 1.3)[:n_(d)], lo=120, hi=6500, squeeze=10, drive=1.6, k=1.8, hold=0.2, eq=PRESENCE, out=0.7)
+d = 0.42
+x = mix(d, (0, heavy('stomp', d, 1.0, 0.8)), (0, heavy('metal_slam', 0.35, 0.8, 0.4), 0.6),
+        (0.02, sfx('metal7', 0.3, 0.8, lo=300, hi=3000), 0.4), (0, thump(0.25, 280, 170, 15, 12), 0.3))
+save('step', x, lo=140, hi=4000, k=8, hold=0.03, eq=PRESENCE, out=0.12)
 
-
-kick = np.tanh(2 * sweep(0.35, 150, 48, 28) * env(0.35, 0.002, 11))
-snare = filt(noise(0.22), 900, 7000) * env(0.22, 0.001, 22) + sweep(0.22, 260, 180, 30) * env(0.22, 0.001, 25) * 0.6
-hat = filt(noise(0.06), 6000, 11000) * env(0.06, 0.001, 70)
-tom = lambda f: np.tanh(1.5 * sweep(0.5, f * 1.6, f, 15) * env(0.5, 0.003, 8)) + filt(noise(0.5), 100, 800) * env(0.5, 0.002, 20) * 0.5
-crash = filt(noise(1.5), 3000, 10000) * env(1.5, 0.002, 3)
-
-# Dm Bb C A / Dm Bb Gm A
-prog = [(50, (0, 3, 7)), (46, (0, 4, 7)), (48, (0, 4, 7)), (45, (0, 4, 7)), (50, (0, 3, 7)), (46, (0, 4, 7)), (43, (0, 3, 7)), (45, (0, 4, 7))]
-s0, s1, s2 = stem(), stem(), stem()
-cache = {}
-def C(key, fn):
-    if key not in cache: cache[key] = fn()
-    return cache[key]
-
-for bar, (root, ch) in enumerate(prog):
-    o = bar * 4
-    # stem 0: taiko-like drums, bass pulse, pad
-    for b, g in ((0, 1), (0.75, 0.5), (1.5, 0.8), (2, 1), (2.75, 0.5), (3.5, 0.7)):
-        put(s0, o + b, C('t1', lambda: tom(70)), g * 0.8)
-    put(s0, o + 3, C('t2', lambda: tom(110)), 0.5)
-    if bar % 4 == 3:
-        for j in range(4): put(s0, o + 3 + j * 0.25, C(('t', j), lambda: tom(130 - j * 15)), 0.6)
-    for j in range(8):
-        n = root - 12 + (12 if j in (3, 7) else 0)
-        put(s0, o + j * 0.5, C(('b', n), lambda: filt(tone(B * 0.45, midi(n), 'saw', 0.004), 40, 700) * env(B * 0.45, 0.005, 9) * adsr(B * 0.45, 0.005, 0.03)), 0.7)
-    for iv in ch:
-        n = root + 12 + iv
-        put(s0, o, C(('p', n), lambda: filt(tone(B * 4, midi(n), 'saw', 0.008), 150, 900) * adsr(B * 4, 0.3, 0.4)), 0.16)
-    # stem 1: kit and string ostinato
-    for b in (0, 1.5, 2, 3.5 if bar % 2 else 2.5): put(s1, o + b, kick, 0.9)
-    for b in (1, 3): put(s1, o + b, snare, 0.8)
-    for b in (1.75, 3.25, 3.75): put(s1, o + b, snare, 0.25)
-    if bar % 4 == 3:
-        for j in range(6): put(s1, o + 2.5 + j * 0.25, snare, 0.3 + j * 0.1)
-    for j in range(16): put(s1, o + j * 0.25, hat, 0.35 if j % 2 == 0 else 0.18)
-    pat = [0, 0, 2, 0, 1, 0, 2, 1, 0, 0, 2, 0, 3, 2, 1, 2]
-    for j, p in enumerate(pat):
-        n = root + 12 + (ch[p] if p < 3 else 12)
-        put(s1, o + j * 0.25, C(('o', n), lambda: filt(tone(0.14, midi(n), 'saw', 0.007), 200, 3000) * env(0.14, 0.008, 18)), 0.3 if j % 4 == 0 else 0.2)
-    # stem 2: brass
-    if bar % 4 == 0: put(s2, o, crash, 0.3)
-    for b, l in ((0, 0.7), (0.75, 0.5), (1.5, 1.2)):
-        for iv in ch:
-            n = root + 12 + iv
-            put(s2, o + b, C(('c', n, l), lambda: brass(B * l, midi(n), 2200)), 0.22)
-
-mel = [(0, 74, 1.5), (1.5, 77, 0.5), (2, 81, 2), (4, 82, 1.5), (5.5, 81, 0.5), (6, 77, 2), (8, 76, 1.5), (9.5, 79, 0.5), (10, 84, 1.5), (11.5, 82, 0.5),
-       (12, 81, 3), (15, 73, 1), (16, 74, 1.5), (17.5, 77, 0.5), (18, 81, 1), (19, 86, 1), (20, 86, 1.5), (21.5, 84, 0.5), (22, 82, 2),
-       (24, 79, 1), (25, 82, 1), (26, 86, 1.5), (27.5, 84, 0.5), (28, 85, 2), (30, 81, 2)]
-for b, n, l in mel:
-    put(s2, b, brass(B * l * 0.95, midi(n - 12), 3000, 0.04), 0.55)
-    put(s2, b, brass(B * l * 0.95, midi(n), 3500, 0.04), 0.2)
+# ------------------------------------------------------------------ orchestral stingers
+def fanfare(t, seq, g=1.0):
+    ev = []
+    for n, d in seq:
+        if d < 0.25: ev.append((t, note('trumpet_stac', n, d, 0.1), g))
+        else: ev += [(t, note('trumpet_sus', n, d * 0.95, 0.25), g), (t, note('trumpet_stac', n, 0.2, 0.1), g * 0.5)]
+        t += d
+    return ev
 
 
-def loopverb(x):
-    w = verb(x, 0.25, 1.0)
-    out = w[:N].copy(); out[:len(w) - N] += w[N:]
-    return out
+def roll(t, d, g=0.6):
+    x = cut(perc('snare_roll'), d, 0.3, 0.03)
+    return (t, x * np.linspace(0.3, 1, len(x)), g)
 
 
-stems = [loopverb(s) for s in (s0, s1, s2)]
-pk = np.abs(sum(stems)).max()
-for i, s in enumerate(stems):
-    bank[f'music{i}'] = np.tanh(s / pk * 1.3) * 0.95
+def timp_roll(t, d, g=0.8):
+    x = cut(hit('timpani_roll'), d, 0.3, 0.05)
+    return (t, x * np.linspace(0.3, 1, len(x)), g)
 
-# ------------------------------------------------------------------ output
+
+ev = fanfare(0, [(69, 0.14), (69, 0.14), (69, 0.14), (74, 0.45), (72, 0.2), (74, 0.2), (78, 1.3)])
+ev += fanfare(0.42, [(66, 0.45), (67, 0.2), (70, 0.2), (74, 1.3)], 0.7)
+ev += chord(0.42, 'trombone_sus', (50, 57, 62), 0.4, 0.6) + chord(0.87, 'trombone_stac', (48, 55, 60), 0.2, 0.7) + chord(1.07, 'trombone_stac', (46, 53, 58), 0.2, 0.7)
+ev += chord(1.27, 'trombone_sus', (50, 57, 62), 1.25, 0.7, 0.4) + chord(1.27, 'horn_sus', (54, 57, 62), 1.25, 0.6, 0.4)
+ev += chord(1.27, 'violin_sus', (74, 78, 81, 86), 1.25, 0.4, 0.4, 0.05) + chord(1.27, 'cello_sus', (50,), 1.25, 0.7, 0.4)
+ev += [(0.42, hit('timpani1', TIMP_D), 1.0), timp_roll(0.8, 0.47), (1.27, hit('timpani1', TIMP_D), 1.2), (1.27, hit('bassdrum', 1.0, 1.2), 0.8),
+       (1.27, perc('cymbal', 1.0, 2.2), 0.5)] + arp(1.3, 'glock', (86, 90, 93, 98), 0.07, 0.5, 0.4)
+save('win', score(3.7, ev, 0.3, 1.8), out=0.9)
+
+ev = line(0, 'trombone_sus', [(65, 0.4), (64, 0.4), (63, 0.4), (62, 1.2)], 1.0, 0.4)
+ev += line(0, 'horn_sus', [(62, 0.4), (61, 0.4), (60, 0.4), (57, 1.2)], 0.8, 0.4)
+ev += chord(1.2, 'cello_sus', (50, 57), 1.2, 0.9, 0.5, 0.1) + chord(1.2, 'viola_sus', (62, 65), 1.2, 0.6, 0.5, 0.15)
+ev += [(1.2, hit('timpani1', TIMP_D), 1.0), (1.2, hit('gong', 1.0, 2.0), 0.5), (0, hit('taiko1', 0.9), 0.6)]
+save('lose', score(3.3, ev, 0.3, 1.8), hi=5000, out=0.9)
+
+ev = [roll(0, 0.32, 0.5)] + fanfare(0, [(62, 0.16), (62, 0.16), (69, 0.6)]) + fanfare(0.32, [(74, 0.6)], 0.7)
+ev += chord(0.32, 'trombone_sus', (50, 57, 62), 0.6, 0.7, 0.3) + chord(0.32, 'cello_spic', (50, 57), 0.4, 0.8)
+ev += [(0.32, hit('taiko1'), 1.2), (0.32, hit('timpani1', TIMP_D, 1.0), 0.8), (0.32, perc('snare1'), 0.6)]
+save('start', score(1.5, ev, 0.28, 1.3), out=0.5)
+
+ev = fanfare(0, [(69, 0.12), (74, 0.12), (76, 0.12), (78, 0.6)]) + fanfare(0.36, [(74, 0.6)], 0.7)
+ev += chord(0.36, 'horn_sus', (54, 57, 62), 0.6, 0.7, 0.3) + chord(0.36, 'trombone_stac', (50, 57), 0.4, 0.8)
+ev += arp(0.36, 'glock', (86, 90, 93), 0.06, 0.4, 0.5) + [(0.36, hit('timpani1', TIMP_D, 1.0), 1.0), (0.36, perc('cymbal_short', 1.0, 1.0), 0.4),
+                                                        (0, perc('snare2'), 0.5), (0.24, perc('snare1'), 0.5)]
+save('clear', score(1.5, ev, 0.28, 1.3), out=0.45)
+
+# heroic call: rising fourths and fifths over a snare roll
+ev = [roll(0, 0.5, 0.6), (0, swell(0.5), 0.3)] + fanfare(0.1, [(62, 0.2), (69, 0.2), (74, 0.45), (73, 0.15), (74, 0.15), (81, 0.8)])
+ev += line(0.5, 'horn_sus', [(57, 0.45), (57, 0.3), (62, 0.8)], 0.9, 0.3)
+ev += chord(0.5, 'trombone_sus', (46, 53, 58), 0.7, 0.7) + chord(1.25, 'trombone_sus', (50, 57, 62), 0.8, 0.8, 0.35)
+ev += chord(0.5, 'cello_sus', (46,), 0.7, 0.8) + chord(1.25, 'cello_sus', (50,), 0.8, 0.8, 0.35)
+ev += chord(1.25, 'violin_sus', (74, 81), 0.8, 0.5, 0.35, 0.05)
+ev += [(0.5, hit('taiko1'), 1.2), (0.95, hit('taiko2'), 0.8), (1.1, hit('taiko1'), 0.9), (1.25, hit('timpani1', TIMP_D), 1.2),
+       (1.25, hit('bassdrum', 1.0, 1.0), 0.8), (1.25, perc('cymbal', 1.0, 1.4), 0.45)]
+save('reinforce', score(2.7, ev, 0.3, 1.6), out=0.6)
+
+# ------------------------------------------------------------------ music
+for i, s in enumerate(audio_music.build(MUSIC)):
+    bank[f'music{i}'] = s
+
+
+# ------------------------------------------------------------------ output and checks
+def check():
+    bad = []
+    for name, x in bank.items():
+        if not np.isfinite(x).all(): bad.append(f'{name}: NaN')
+        if peak(x) >= 0.99: bad.append(f'{name}: clips')
+        tgt = MUSIC[int(name[-1])] if name.startswith('music') else LEVEL[family(name)]
+        err = 20 * np.log10(loudness(x) / tgt)
+        if abs(err) > 1.5: bad.append(f'{name}: {err:+.1f} dB off target')
+    stems = [bank[f'music{i}'] for i in range(3)]
+    if len({len(s) for s in stems}) != 1: bad.append('music stems differ in length')
+    for i, s in enumerate(stems):
+        # the loop point is a downbeat, so compare its step with the other downbeats
+        bar = len(s) // audio_music.BARS
+        seam = abs(s[0] - s[-1])
+        others = max(abs(s[j * bar] - s[j * bar - 1]) for j in range(1, audio_music.BARS))
+        if seam > max(others, np.percentile(np.abs(np.diff(s)), 99)): bad.append(f'music{i}: seam jump {seam:.4f}')
+    if peak(0.6 * sum(stems)) >= 1.0: bad.append('music sum clips at in-game gain')
+    if sum(2 * len(x) for x in bank.values()) > 12e6: bad.append('audio bank exceeds 12 MB')
+    unused = sorted(set(SAMPLES) - USED)
+    if unused: print('unused samples:', ' '.join(unused))
+    return bad
+
+
 out = bytearray(b'BBAS' + struct.pack('<II', SR, len(bank)))
 for name, x in bank.items():
     nb = name.encode()
     out += struct.pack('<I', len(nb)) + nb + b'\0' * (-len(nb) % 4)
-    pcm = (np.clip(x, -1, 1) * 32767).astype('<i2').tobytes()
+    pcm = np.round(np.clip(x, -1, 1) * 32767).astype('<i2').tobytes()
     out += struct.pack('<I', len(x)) + pcm + b'\0' * (-len(pcm) % 4)
-    assert np.isfinite(x).all(), name
-open(os.path.join(ROOT, 'App', 'Resources', 'audio.bin'), 'wb').write(out)
+problems = check()
+if problems:
+    sys.exit('\n'.join(problems))
+with open(os.path.join(ROOT, 'App', 'Resources', 'audio.bin'), 'wb') as fh:
+    fh.write(out)
 if '--wav' in sys.argv:
     dd = sys.argv[sys.argv.index('--wav') + 1]
     os.makedirs(dd, exist_ok=True)
     for name, x in bank.items():
         with wave.open(os.path.join(dd, name + '.wav'), 'wb') as w:
             w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
-            w.writeframes((np.clip(x, -1, 1) * 32767).astype('<i2').tobytes())
+            w.writeframes(np.round(np.clip(x, -1, 1) * 32767).astype('<i2').tobytes())
 print(len(bank), 'sounds', len(out) // 1024, 'KB')
 for name, x in bank.items():
-    print(f'{name:10} {len(x)/SR:5.2f}s rms {np.sqrt((x**2).mean()):.3f}')
+    tgt = MUSIC[int(name[-1])] if name.startswith('music') else LEVEL[family(name)]
+    print(f'{name:10} {len(x) / SR:5.2f}s peak {peak(x):.2f} loudness {loudness(x):.3f} (target {tgt:.3f})')
