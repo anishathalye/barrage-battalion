@@ -46,6 +46,13 @@ extension Simulation {
         barrels.removeAll()
         gates.removeAll()
         emit(.bossDied(x: b.x, z: b.z))
+        if let r = stage.route, !(r.next ?? []).isEmpty {
+            exiting = true
+            pace = 0
+            exitAt = tick + ticks(1.8)
+            for i in projectiles.indices { projectiles[i].alive = false }
+            openExit()
+        }
     }
 
     func updateBoss() {
@@ -56,7 +63,9 @@ extension Simulation {
             if b.z - squadZ <= def.engageDistance {
                 b.mode = .idle
                 b.modeStart = tick
-                b.modeEnd = tick + ticks(1.6)
+                b.modeEnd = tick + ticks(1.2)
+                b.weakX = -def.radius * 0.5
+                b.weakNext = tick + ticks(def.weakPeriod ?? 4)
                 bossStartTick = tick
                 stats.squadAtBoss = count
                 emit(.bossArrived)
@@ -75,6 +84,34 @@ extension Simulation {
             emit(.bossPhase(phase))
         }
         let ph = def.phases[b.phase]
+
+        if let wr = def.weakRadius, tick >= b.weakNext {
+            // The weak point always jumps to a different spot.
+            let span = def.radius - wr
+            let spots: [Float] = [-span, 0, span]
+            let cur = spots.indices.min { abs(spots[$0] - b.weakX) < abs(spots[$1] - b.weakX) } ?? 0
+            b.weakX = spots[(cur + 1 + rng.int(2)) % 3]
+            b.weakNext = tick + ticks(def.weakPeriod ?? 4)
+        }
+        if let t = def.exposeAfter, !b.exposed, Float(tick - bossStartTick) * dt > t {
+            b.exposed = true
+            emit(.bossExposed)
+        }
+        if b.exposed {
+            // An exposed boss also crumbles on its own, which bounds the length of any fight.
+            let t = Float(tick - bossStartTick) * dt - (def.exposeAfter ?? 30)
+            if t > 6 {
+                b.hp -= b.maxHP * 0.012 * (t - 6) * dt
+                if b.hp <= 0 { boss = b; killBoss(); return }
+            }
+        }
+        if b.chill > 0 { b.chill -= dt }
+        if b.burn > 0 {
+            b.burn -= dt
+            b.hp -= b.burnDPS * dt
+            if b.burn <= 0 { b.burnDPS = 0 }
+            if b.hp <= 0 { boss = b; killBoss(); return }
+        }
 
         // Advance and track.
         let gap = b.z - squadZ
@@ -131,7 +168,6 @@ extension Simulation {
             }
         }
         boss = b
-        updateHazards()
     }
 
     /// Escort bites and supply drops are authored for a squad of 100. Each stage fixes the
@@ -139,8 +175,15 @@ extension Simulation {
     func escortBite(_ def: BossDef, _ b: Boss) -> Float { (def.summonBite ?? 1) * b.squadScale }
 
     func addHazard(x: Float, half: Float, hitAt: Int, loss: Float) {
+        // Always leave a gap the whole formation fits through, on the roomier side.
+        let need = reachL + reachR + 0.6
+        let half = min(half, max(1, rules.roadHalfWidth - need / 2))
         let lim = rules.roadHalfWidth - half
-        let cx = clamp(x, -lim, lim)
+        var cx = clamp(x, -lim, lim)
+        let left = cx - half + rules.roadHalfWidth, right = rules.roadHalfWidth - (cx + half)
+        if max(left, right) < need {
+            cx = left > right ? rules.roadHalfWidth - half : -rules.roadHalfWidth + half
+        }
         hazards.append(Hazard(id: id(), x: cx, halfWidth: half, start: tick, hitAt: hitAt, loss: loss,
                               wasInside: abs(squadX - cx) < half, done: false))
     }
@@ -150,10 +193,14 @@ extension Simulation {
         case .slam:
             let half = (a.width ?? 3) / 2
             addHazard(x: squadX, half: half, hitAt: hitAt, loss: a.loss ?? 0.5)
-            if (a.lanes ?? 1) > 1 {
-                let other = squadX > 0 ? squadX - 2 * half - 3.2 : squadX + 2 * half + 3.2
-                if abs(other) < rules.roadHalfWidth - 0.5 {
-                    addHazard(x: other, half: half, hitAt: hitAt, loss: a.loss ?? 0.5)
+            if (a.lanes ?? 1) > 1, let h = hazards.last {
+                // The second lane pins the far rail, leaving one gap wide enough for the formation.
+                let road = rules.roadHalfWidth, need = reachL + reachR + 0.8
+                let left = h.x - h.halfWidth + road, right = road - (h.x + h.halfWidth)
+                let room = max(left, right) - need
+                if room > 1.5 {
+                    let w = min(half, room / 2)
+                    addHazard(x: left > right ? -road + w : road - w, half: w, hitAt: hitAt, loss: a.loss ?? 0.5)
                 }
             }
         case .sweep:
@@ -196,7 +243,8 @@ extension Simulation {
         for i in hazards.indices where !hazards[i].done && tick >= hazards[i].hitAt {
             hazards[i].done = true
             let h = hazards[i]
-            emit(.bossSlam(x: h.x, halfWidth: h.halfWidth))
+            if let z = h.z { emit(.strike(x: h.x, z: z, halfWidth: h.halfWidth)) }
+            else { emit(.bossSlam(x: h.x, halfWidth: h.halfWidth)) }
             guard !soldiers.isEmpty else { continue }
             let per = Float(count) / Float(soldiers.count)
             var inside: [Int] = []
@@ -205,22 +253,28 @@ extension Simulation {
                 if h.wasInside {
                     stats.dodges += 1
                     score += rules.scorePerDodge
-                    boostUntil = tick + ticks(rules.dodgeBoostTime)
+                    boostUntil = tick + ticks(rules.dodgeBoostTime * (1 + mods.p(.sidestep)))
                     emit(.closeDodge)
                 }
                 continue
             }
-            let loss = min(count, max(1, Int((Float(inside.count) * per * h.loss).rounded(.up))))
+            var raw = min(count, max(1, Int((Float(inside.count) * per * h.loss).rounded(.up))))
+            if let t = supports.firstIndex(where: { content.supportDefs[$0.def].slot == .front && $0.armor > 0 }) {
+                let s = min(raw / 2, Int(supports[t].armor))
+                supports[t].armor -= Float(s); supports[t].lastHit = tick
+                stats.absorbed += s; raw -= s
+            }
+            let loss = soak(raw, at: (h.x, squadZ))
             let bodies = min(inside.count, soldiers.count - min(count - loss, rules.maxBodies))
             var drop = Set<Int>()
             for k in 0..<max(0, bodies) {
                 let j = inside[k * inside.count / max(1, bodies)]
                 drop.insert(j)
-                emit(.soldierLost(x: soldiers[j].x, z: soldiers[j].z, cause: .slam))
+                emit(.soldierLost(x: soldiers[j].x, z: soldiers[j].z, cause: h.z == nil ? .slam : .strike))
             }
             soldiers = soldiers.enumerated().filter { !drop.contains($0.offset) }.map { $0.element }
             count -= loss
-            stats.lostToBoss += loss
+            if h.z == nil { stats.lostToBoss += loss } else { stats.lostToStrikes += loss }
             syncSoldiers()
         }
     }

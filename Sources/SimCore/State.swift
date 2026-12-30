@@ -36,6 +36,23 @@ public struct Soldier {
     public var born: Int
     public var id: Int
     public var fire: Float
+    /// Offset from the squad centre. The whole formation moves as one body.
+    public var ox: Float = 0
+    public var oz: Float = 0
+}
+
+public struct Support {
+    public var def: Int
+    public var x: Float
+    public var z: Float
+    public var ox: Float
+    public var oz: Float
+    public var cooldown: Float
+    public var fire: Float
+    public var armor: Float
+    public var maxArmor: Float
+    public var lastHit: Int
+    public var born: Int
 }
 
 public struct Gate {
@@ -57,12 +74,19 @@ public struct Gate {
     public var taken: Bool
     public var lastHit: Int
     public var born: Int
+    public var sacrifice: Float = 0
+    public var reward: RewardDef?
+    /// Index of the stage this fork leads to.
+    public var route: Int = -1
 
+    public var isChoice: Bool { reward != nil && sacrifice == 0 }
+    public var isSpecial: Bool { reward != nil || route >= 0 }
     public var shootable: Bool { perPoint > 0 }
     /// Maxed gates let fire pass through to whatever stands behind.
     var absorbs: Bool { shootable && !used && value < maxValue }
-    public var isGood: Bool { mult > 0 ? mult >= 1 : value >= 0 }
+    public var isGood: Bool { sacrifice > 0 ? false : (mult > 0 ? mult >= 1 : value >= 0) }
     public func apply(_ n: Int) -> Int {
+        if sacrifice > 0 { return Swift.max(Swift.min(1, n), n - Int((Float(n) * sacrifice).rounded())) }
         if mult > 0 { return Swift.max(mult >= 1 ? n : 0, Int((Float(n) * mult).rounded())) }
         return Swift.max(0, n + value)
     }
@@ -100,6 +124,10 @@ public struct Enemy {
     public var alive: Bool
     public var lastHit: Int
     public var bite: Float = 1
+    public var burn: Float = 0
+    public var burnDPS: Float = 0
+    public var chill: Float = 0
+    public var shock: Float = 0
 }
 
 public struct Projectile {
@@ -112,6 +140,10 @@ public struct Projectile {
     public var damage: Float
     public var weapon: Int
     public var alive: Bool
+    /// Index of the support unit that fired, or -1 for the squad.
+    public var support: Int = -1
+    public var bounces: Int = 0
+    public var skip: Int = 0
 }
 
 public struct Hazard {
@@ -123,6 +155,8 @@ public struct Hazard {
     public var loss: Float
     public var wasInside: Bool
     public var done: Bool
+    /// Road strikes sit at a fixed spot; boss slams cover the whole lane.
+    public var z: Float?
 }
 
 public enum BossMode { case approach, idle, windup, recover, dead }
@@ -147,11 +181,21 @@ public struct Boss {
     public var hpScale: Float
     public var escort: Float = 0
     public var squadScale: Float = 1
+    public var weakX: Float = 0
+    public var weakNext = 0
+    public var weakLastHit = -100
+    public var burn: Float = 0
+    public var burnDPS: Float = 0
+    public var chill: Float = 0
+    public var exposed = false
 
     public var hasArm: Bool { armHP > 0 }
 }
 
-public enum LossCause: String { case horde, barrel, gate, slam, crush }
+public enum LossCause: String { case horde, barrel, gate, slam, crush, strike, sacrifice }
+
+public enum Reaction { case shatter, detonate }
+public enum BuildKind { case attachment, perk, support }
 
 public enum SimEvent {
     case shot(x: Float, z: Float, weapon: Int)
@@ -176,6 +220,16 @@ public enum SimEvent {
     case armBroken(x: Float, z: Float)
     case bossDied(x: Float, z: Float)
     case closeDodge
+    case gained(kind: BuildKind, index: Int, replaced: Int?)
+    case reaction(kind: Reaction, x: Float, z: Float, radius: Float)
+    case arc(x0: Float, z0: Float, x1: Float, z1: Float)
+    case supportShot(def: Int, x: Float, z: Float)
+    case armorHit(x: Float, z: Float)
+    case perkTriggered(index: Int)
+    case strikeWarning(x: Float)
+    case strike(x: Float, z: Float, halfWidth: Float)
+    case bossExposed
+    case routeChosen(stage: Int)
     case won
     case lost
 }
@@ -197,5 +251,10 @@ public struct Stats {
     public var weaponsTaken: [Int] = []
     public var timeline: [Int] = []
     public var rewards = 0
+    public var lostToStrikes = 0
+    public var sacrificed = 0
+    public var reactions = 0
+    public var absorbed = 0
+    public var weakDamage: Float = 0
     public init() {}
 }
