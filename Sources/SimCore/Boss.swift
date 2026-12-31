@@ -187,7 +187,7 @@ extension Simulation {
             else if b.mode != .windup && b.twins.isEmpty { b.x += clamp(squadX * 0.5 - b.x, -1.2 * dt, 1.2 * dt) }
         }
         if has(.lastCall) && !b.enraged && gap > def.minDistance + 0.05 {
-            b.crush += max(0.3, 100 * b.squadScale * def.crushPerSecond * 0.25) * dt
+            b.crush += max(0.2, 100 * b.squadScale * def.crushPerSecond * 0.05) * dt
             if b.crush >= 1 { let n = Int(b.crush); b.crush -= Float(n); removeSoldiers(n, cause: .crush, near: (b.x, b.z)) }
         }
         if gap <= def.minDistance + 0.05 && !rushing {
@@ -322,7 +322,7 @@ extension Simulation {
             hazards[hazards.count - 1].kind = .rush
         case .hijack:
             // One wide gate drifts in. The boss marks it, then rewrites it as a penalty.
-            let k = b.squadScale
+            let k = b.squadScale * supply
             let v = max(3, Int(Float(a.gates?.first?.add ?? 15) * k))
             let top = max(v, Int(Float(a.gates?.first?.max ?? 20) * k))
             let per = (a.gates?.first?.perPoint ?? 20) * b.hpScale / k
@@ -352,19 +352,19 @@ extension Simulation {
                        width: rules.roadHalfWidth * 1.8, depth: max(2, Float(n) / 20), hpScale: b.hpScale * (def.summonScale ?? 2),
                        active: true, biteScale: escortBite(def, b))
         case .dropGates:
-            let k = b.squadScale
+            let k = b.squadScale * supply
             let gs = (a.gates ?? []).map { g -> GateDef in
                 var g = g
                 g.perPoint = g.perPoint.map { $0 * b.hpScale / k }
-                g.add = g.add.map { Int((Float($0) * k).rounded()) }
-                g.max = g.max.map { Int((Float($0) * k).rounded()) }
+                g.add = g.add.map { Int((Float($0) * ($0 < 0 ? b.squadScale : k)).rounded()) }
+                g.max = g.max.map { Int((Float($0) * ($0 < 0 ? b.squadScale : k)).rounded()) }
                 return g
             }
             spawnGates(gs, z: front, drift: 4)
         case .dropBarrel:
             let side: Float = squadX > 0 ? -3 : 3
             var r = a.reward ?? RewardDef()
-            r.troops = r.troops.map { Int((Float($0) * b.squadScale).rounded()) }
+            r.troops = r.troops.map { Int((Float($0) * b.squadScale * supply).rounded()) }
             spawnBarrel(x: side, z: front, hp: (a.hp ?? 100) * b.hpScale, style: .drum,
                         radius: 1.15, reward: r, drift: 3)
         default: break

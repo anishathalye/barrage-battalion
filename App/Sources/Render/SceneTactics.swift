@@ -86,6 +86,9 @@ extension SceneRenderer {
         case .flak: return V3(3.4, 0.9, 0.3)
         case .shatter: return V3(0.6, 2.0, 3.4)
         case .venom: return V3(0.7, 3.0, 0.2)
+        case .dragon: return V3(3.6, 1.6, 0.3)
+        case .saw: return V3(3.2, 0.6, 1.6)
+        case .swarm: return V3(1.4, 3.0, 0.6)
         case nil: return nil
         }
     }
@@ -97,6 +100,10 @@ extension SceneRenderer {
         case .spitter: return SceneRenderer.acid
         case .charger: return V3(1.0, 0.3, 0.12)
         case .screamer: return SceneRenderer.howl
+        case .leaper: return SceneRenderer.leap
+        case .burrower: return SceneRenderer.earth
+        case .mender: return SceneRenderer.mend
+        case .carrier: return SceneRenderer.brood
         default: return V3(1, 1, 1)
         }
     }
@@ -211,6 +218,8 @@ extension SceneRenderer {
         case .reinforce:
             fx.ring(g, SceneRenderer.lime * 3, 0.5, 5, 0.8)
             fx.callout("REINFORCEMENTS AHEAD", .banner, SceneRenderer.lime * 1.6, h: 0.09, life: 1.6)
+        default:
+            masteryFX(c, x, z)
         }
     }
 
@@ -373,13 +382,20 @@ extension SceneRenderer {
                 f.decals.append(Frame.ground(base + V3(0, 0.06, 0), 6, 8, c * 1.2, 0.35, .marker, uv: V4(0.04, 0.15, 16, 0)))
                 f.decals.append(Frame.ground(base + V3(0, 0.07, 0), 1 + t * 5, 1 + t * 7, c * 1.5, (1 - t) * 0.6, .ring, uv: V4(0.1, 0, 0, 0)))
             }
-        default: break
+        default:
+            drawNewFoe(e, def, look, &i, base: base, fwd: fwd, sc: sc, d: d)
         }
     }
 
     /// The overlay shares the host's transform and animation so it moves with the body.
     func drawMutation(_ m: Mutation, _ i: inout Instance, host: Mesh, x: Float, z: Float, d: Float) {
-        let mesh = m == .armor ? scenery.armor : scenery.split
+        let mesh: Mesh, c: V3
+        switch m {
+        case .armor: (mesh, c) = (scenery.armor, SceneRenderer.gold)
+        case .split: (mesh, c) = (scenery.split, SceneRenderer.spore)
+        case .regen: (mesh, c) = (art.regen, SceneRenderer.mend)
+        case .volatile: (mesh, c) = (art.volatile, SceneRenderer.ember)
+        }
         var k = i
         k.tint = V4(1, 1, 1, i.tint.w); k.ext.x = 0.8; k.ext.y = 0
         // The overlays fit a shambler. Other hosts carry them at their own hip.
@@ -392,7 +408,7 @@ extension SceneRenderer {
         mesh.batch.append(k)
         i.ext.x = 1.2
         if d < 50 {
-            r.frame.decals.append(Frame.ground(W(x, 0.05, z), 1.3, 1.3, (m == .armor ? SceneRenderer.gold : SceneRenderer.spore) * 1.6, 0.9, .marker, uv: V4(0.14, 0.4, 8, 0)))
+            r.frame.decals.append(Frame.ground(W(x, 0.05, z), 1.3, 1.3, c * 1.6, 0.9, .marker, uv: V4(0.14, 0.4, 8, 0)))
         }
     }
 
@@ -436,6 +452,8 @@ extension SceneRenderer {
                 if !o.hit {
                     f.decals.append(Frame.ground(W(o.x, 0.06, o.z - 0.5), o.halfWidth + 0.15, o.halfLength + 0.7, SceneRenderer.red * 1.3, 0.4 * grow, .hazard, uv: V4(1, (o.halfLength + 0.7) / o.halfWidth, 0, 0)))
                 }
+            default:
+                drawRoadHazard(o, d: d, grow: grow)
             }
         }
         for a in sim.amps {
@@ -526,6 +544,7 @@ extension SceneRenderer {
                     fx.sparks(W(h.x + fx.rng.r(-1, 1) * h.halfWidth, 0.2, sim.squadZ + fx.rng.r(-3, 12)), 2, V3(0.8, 1.8, 3), speed: 5, dir: V3(0, 1.2, 0.5), life: 0.4)
                 }
             }
+        case .leap, .fire: drawNewHazard(h, t: t)
         case .slam, .rush: break
         }
     }
@@ -635,6 +654,7 @@ extension SceneRenderer {
         let travelled = p.z - p.startZ
         let dir = normalize(V3(p.vx, 0, -p.vz))
         let pos = W(p.x, max(0.6, y), p.z)
+        if !p.slug && drawNewShot(p, w, tc, pos: pos, dir: dir, dense: dense, clear: clear) { return true }
         if w.kind == .grenade {
             let t = sat(travelled / max(1, p.range))
             let hop = p.hops < (w.bounces ?? 0)

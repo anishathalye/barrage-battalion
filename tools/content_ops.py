@@ -81,12 +81,12 @@ def build(B, names):
     # ---- Harbor
     s = op("op-harbor4", "Dry Dock", "harbor", "Elemental reactions",
            "Combine fire and lightning. Shock detonates burning enemies and takes their neighbors with them.",
-           G("reactions", 150, "Set off 150 reactions"), n=50, w="minigun", kit=[A("incendiary")], look=4)
+           G("reactions", 180, "Set off 180 reactions"), n=50, w="minigun", kit=[A("incendiary")], look=4)
     say(s, "Your rounds set enemies on fire", 2); grow(s)
     s.surge(120, 2.0, threat=0.8)
     say(s, "Take Shock to detonate burning enemies", 6); s.choose(A("shock"), D(0.1))
-    s.surge(220, 2.8, threat=1.0); s.risk(0.15, 0.3, 0.5)
-    B.powder(s, 200, 2.4, 1.0); s.choose(P("catalyst"), P("wildfire"))
+    s.surge(200, 2.2, threat=0.9); s.risk(0.15, 0.3, 0.5)
+    B.powder(s, 200, 2.0, 0.9); s.choose(P("catalyst"), P("wildfire"))
     s.split([T(0.12), D(0.15), T(0.12)], 120, 1.5); s.surge(280, 3.0, bloaters=3)
     s.trio(0.2, 0.4, 0.6, -0.2); say(s, "The Dredger floods half the road. Move to dry ground", 8)
     s.surge(260, 2.6, sprinters=20)
@@ -95,7 +95,7 @@ def build(B, names):
     # ---- Desert
     s = op("op-desert1", "Sandstorm Crossing", "desert", "Wrecks and spikes",
            "Wrecks split the highway into lanes. Commit early and steer around the spikes.",
-           G("roadLost", 10, "Lose at most 10 soldiers to hazards", True), n=40, w="minigun", terrain="open")
+           G("roadLost", 12, "Lose at most 12 soldiers to hazards", True), n=40, w="minigun", terrain="open")
     say(s, "Steer around the spikes", 2); grow(s)
     s.go(22); spikes(s, -3.6); spikes(s, 3.6, 18); spikes(s, -3.6, 36); s.z += 38
     grow(s); say(s, "Pick a lane before the wreck", 8)
@@ -114,7 +114,7 @@ def build(B, names):
 
     s = op("op-desert2", "Shield Line", "desert", "Breaking shields",
            "Riot shields stop bullets. Lob grenades over them and freeze the crowd to shatter it.",
-           G("kill_riot", 40, "Kill 40 riot zombies"), n=50, w="grenade", kit=[A("cryo")], look=1, terrain="canyon")
+           G("reactions", 175, "Shatter 175 chilled enemies"), n=50, w="grenade", kit=[A("cryo")], look=1, terrain="canyon")
     say(s, "Grenades fly over shields", 2); grow(s)
     fight(s, "riot", 5, 0.5, behind=-5); s.risk(0.15, 0.3, 0.5)
     say(s, "Blasts shatter chilled enemies", 6); fight(s, "riot", 6, 0.6, crowd=160, cs=1.8, behind=-5)
@@ -127,7 +127,7 @@ def build(B, names):
 
     s = op("op-desert3", "Sinkhole Flats", "desert", "Burrowers and chargers",
            "Burrowers erupt under the squad and chargers stampede down lanes. Read the marks and move.",
-           G("dodges", 10, "Dodge 10 attacks"), n=50, w="sniper", kit=[P("minelayer")], look=2, diff=1.05)
+           G("survivors", 200, "Finish with 200 soldiers"), n=50, w="sniper", kit=[P("minelayer")], look=2, diff=1.05)
     say(s, "Leave the mark when a burrower tunnels", 2); grow(s)
     fight(s, "burrower", 2, 0.8, gap=18); s.risk(0.15, 0.3, 0.5)
     say(s, "Dodging drops a mine", 6); fight(s, "charger", 2, 1.2, gap=18, threat=0.12)
@@ -139,7 +139,7 @@ def build(B, names):
 
     s = op("op-desert4", "Smugglers' Mile", "desert", "Contraband and sacrifice",
            "The Quartermaster deals in dangerous goods. Every piece of contraband has a price.",
-           G("sacrifices", 2, "Take 2 sacrifice gates"), n=60, w="shotgun", cmd="quartermaster", look=3, diff=1.05, terrain="junk")
+           G("sacrifices", 3, "Take all 3 sacrifice gates"), n=60, w="shotgun", cmd="quartermaster", look=3, diff=1.05, terrain="junk")
     say(s, "Contraband is strong and has a drawback", 2); grow(s)
     s.choose(P("glass"), P("hotbarrel"), P("shortfuse")); s.surge(180, 2.6, threat=1.0)
     say(s, "Sacrifice soldiers for lasting power", 6); s.sacrifice(0.25, 0.15, damage=0.5)
@@ -153,7 +153,7 @@ def build(B, names):
     # ---- Frost
     s = op("op-frost1", "First Snow", "frost", "Rolling hazards",
            "Giant tires roll down the pass. Slip past them and catch the gates sliding on the ice.",
-           G("evaded", 11, "Evade 11 rolling hazards"), n=40, w="disc", look=0)
+           G("evaded", 13, "Evade 13 rolling hazards"), n=40, w="disc", look=0)
     say(s, "Dodge the rolling tires", 2); grow(s)
     s.go(20); roller(s, 0.5); roller(s, -3.2, 14); roller(s, 3.2, 28); s.z += 32
     say(s, "Gates slide on the ice", 6); s.go(20); s.gates(M.slider(s, 0, 0.35, slide=3.2, sp=1.1))
@@ -169,7 +169,7 @@ def build(B, names):
 
     s = op("op-frost2", "Thaw", "frost", "Fire against leapers",
            "Burn through the frozen horde at close range. Leapers pounce over your front ranks.",
-           G("kill_leaper", 5, "Kill 5 leapers"), n=60, w="flamer", kit=[P("closequarters")], look=1, diff=1.05)
+           G("survivors", 200, "Finish with 200 soldiers"), n=60, w="flamer", kit=[P("closequarters")], look=1, diff=1.05)
     say(s, "Flames are short-ranged and set crowds burning", 2); grow(s)
     s.surge(200, 2.6, threat=1.0); s.risk(0.15, 0.3, 0.5)
     say(s, "Kill leapers before they jump, or step aside", 6); fight(s, "leaper", 3, 1.0, gap=16)
@@ -182,7 +182,7 @@ def build(B, names):
 
     s = op("op-frost3", "Avalanche", "frost", "Using the terrain",
            "Snowballs flatten the horde too. Lure the crowd into their path, then get clear.",
-           G("survivors", 280, "Finish with 280 soldiers"), n=60, w="tesla", kit=[A("concussive")], look=1, diff=1.1)
+           G("survivors", 260, "Finish with 260 soldiers"), n=60, w="tesla", kit=[A("concussive")], look=1, diff=1.1)
     def slide(x, n=160):
         s.go(22); s.horde(n, 2.0, x=x * 0.8, w=5.5, dz=6, depth=12, threat=1.0); roller(s, x, 6, "snowball"); s.z += 20
     say(s, "Snowballs crush enemies in their lane", 2); grow(s); slide(3.0)
@@ -207,7 +207,7 @@ def build(B, names):
     # ---- City
     s = op("op-city1", "Lights Out", "city", "Darkness and flares",
            "The city is dark. Shoot flares to read the gates ahead and stun the horde.",
-           G("flares", 5, "Light 5 flares"), n=50, w="seeker", look=0)
+           G("flares", 6, "Light all 6 flares"), n=50, w="seeker", look=0)
     def lit(x=2.8):
         s.go(18); flare(s, x); s.z += 4
     def blind(v=30):
@@ -218,7 +218,7 @@ def build(B, names):
     say(s, "Ambushes come from the side", 6); s.go(20); ambush(s); ambush(s, dz=18, x=-2.5); s.z += 22
     s.choose(P("spotlight"), P("quarry"), P("executioner")); lit(0); s.surge(240, 2.8, bloaters=2, dz=14)
     blind(35); s.loot(1.0, alt=T(0.2), **D(0.3)); lit(2.8); s.surge(260, 2.8, sprinters=20, dz=14)
-    done(s, "broodmother", more=lambda: (lit(-2.8), blind()))
+    done(s, "wrecker", more=lambda: (lit(-2.8), blind()))
 
     s = op("op-city2", "Triage", "city", "Priority targets",
            "Menders heal the crowd and carriers keep releasing sprinters. Cut down the source first.",
@@ -234,18 +234,18 @@ def build(B, names):
 
     s = op("op-city3", "High Roller", "city", "Gambles",
            "The Gambler plays hidden gates. Most pay well. Decide when you can afford the risk.",
-           G("gambles", 7, "Take 7 hidden gates"), n=60, w="disc", cmd="gambler", kit=[A("ricochet")], look=1, diff=1.05)
-    say(s, "Hidden gates are a gamble", 2); gamble(s, 0.08, 0.3); gamble(s, 0.08, -0.15)
-    s.surge(180, 2.4, threat=1.0); gamble(s, 0.08, 0.3)
+           G("gambles", 8, "Take 8 hidden gates"), n=60, w="disc", cmd="gambler", kit=[A("ricochet")], look=1, diff=1.05)
+    say(s, "Hidden gates are a gamble", 2); gamble(s, 0.15, 0.3); gamble(s, 0.15, -0.15)
+    s.surge(180, 2.4, threat=1.0); gamble(s, 0.15, 0.3)
     s.choose(P("momentum"), P("insurance"), P("toll")); s.go(20); ambush(s, 36, 0.8); s.z += 8
-    gamble(s, 0.08, 0.3); fight(s, "saboteur", 1, 0.2, crowd=200, cs=2.2)
-    gamble(s, 0.08, -0.15); s.loot(1.0, alt=T(0.2), **P("overkill")); gamble(s, 0.08, 0.3)
-    s.surge(280, 3.0, bloaters=3); gamble(s, 0.08, 0.3)
-    done(s, "bruiser", more=lambda: gamble(s, 0.08, 0.3))
+    gamble(s, 0.15, 0.3); fight(s, "saboteur", 1, 0.2, crowd=200, cs=2.2)
+    gamble(s, 0.15, -0.15); s.loot(1.0, alt=T(0.2), **P("overkill")); gamble(s, 0.15, 0.3)
+    s.surge(280, 3.0, bloaters=3); gamble(s, 0.15, 0.3)
+    done(s, "bruiser", more=lambda: gamble(s, 0.15, 0.3))
 
     s = op("op-city4", "Convoy", "city", "Support units",
            "Escort a convoy through the blackout. Your engineer keeps the armor patched.",
-           G("absorbed", 400, "Let armor absorb 400 hits"), n=70, w="rocket", kit=[U("engineer"), U("tank")], look=2, diff=1.1)
+           G("survivors", 190, "Bring 190 soldiers through"), n=70, w="rocket", kit=[U("engineer"), U("tank")], look=2, diff=1.1)
     say(s, "Your engineer repairs armor and lays mines", 2); grow(s)
     s.surge(260, 3.0, bloaters=2); s.choose(P("bodyguard"), P("commander"), P("entourage"))
     s.go(20); ambush(s, 40, 0.9); ambush(s, 40, 0.9, dz=18, x=-2.5); s.z += 22
@@ -262,8 +262,8 @@ def build(B, names):
         s.go(22)
         for i, r in enumerate(rows): doors(s, r, i * gap)
         s.z += (len(rows) - 1) * gap + 4
-    say(s, "Take the lane that stays open", 2); grow(s); lock("XO", "OX")
-    s.surge(160, 2.2, threat=0.9); s.risk(0.15, 0.3, 0.5); lock("XOO", "OOX", "XOO")
+    say(s, "Take the lane that stays open", 2); grow(s); lock("XO", "OX"); grow(s)
+    s.surge(160, 2.0, threat=0.8); s.risk(0.15, 0.3, 0.5); lock("XOO", "OOX", "XOO"); grow(s, 0.25)
     s.choose(P("conductor"), P("flanker"), P("centerline")); s.surge(220, 2.6, bloaters=2)
     lock("OX", "XO", "OX", gap=20); s.loot(1.0, alt=T(0.2), **D(0.3))
     s.surge(260, 2.8, sprinters=20)
@@ -271,7 +271,7 @@ def build(B, names):
 
     s = op("op-dam2", "Furnace Row", "dam", "Fire vents",
            "Vents burn anything that crosses them, enemies included. Hold the horde over the flames.",
-           G("roadLost", 15, "Lose at most 15 soldiers to fire", True), n=60, w="grenade", cmd="sapper", kit=[D(0.3)], look=1, diff=1.05)
+           G("roadLost", 12, "Lose at most 12 soldiers to fire", True), n=60, w="grenade", cmd="sapper", kit=[D(0.3)], look=1, diff=1.05)
     say(s, "Vents burn enemies and soldiers alike", 2); grow(s)
     s.go(20); vent(s, -3.6); vent(s, 3.6, 14); vent(s, -3.6, 28); s.z += 32
     s.risk(0.15, 0.3, 0.5)
@@ -284,17 +284,17 @@ def build(B, names):
 
     s = op("op-dam3", "Incubator", "dam", "Egg pods and mutations",
            "The brood is hatching. Destroy pods before they open and learn what each elite does.",
-           G("pods", 20, "Destroy 20 egg pods"), n=60, w="flamer", kit=[A("corrosive")], look=1, diff=1.1)
+           G("roadPods", 16, "Destroy 16 egg pods on the road"), n=60, w="flamer", kit=[A("corrosive")], look=1, diff=1.1)
     def nest(k=3):
         s.go(20)
-        for i in range(k): pod(s, (-2.8, 2.8, 0)[i % 3], i * 11, secs=0.35)
-        s.z += k * 11
+        for i in range(k): pod(s, (-2.4, 2.4, 0)[i % 3], i * 13, secs=0.4)
+        s.z += k * 13
     def pack(mut, k=3):
         s.go(20); M.elites(s, k, mut, 1.2); s.z += 6
     say(s, "Destroy egg pods before they hatch", 2); grow(s); nest()
     s.risk(0.15, 0.3, 0.5); say(s, "Volatile elites explode. Kill them from afar", 6); pack("volatile")
     s.choose(P("meltdown"), P("pyromaniac"), P("napalm")); nest(4)
-    say(s, "Fire stops regenerating elites", 6); pack("regen"); s.loot(1.0, alt=T(0.2), **D(0.3))
+    say(s, "Fire stops regenerating elites", 6); pack("regen"); s.loot(0.7, alt=T(0.2), **D(0.3))
     nest(4); s.surge(260, 2.8, bloaters=3); pack("split")
     done(s, "broodmother", more=lambda: nest(3))
 
@@ -303,7 +303,7 @@ def build(B, names):
            G("staggers", 2, "Stagger Patient Zero 2 times"), n=90, w="rocket", kit=[A("cryo"), P("giantslayer"), U("mech")], look=2, diff=1.15)
     say(s, "This is the last road", 2); grow(s)
     lock("XO", "OX"); fight(s, "carrier", 2, 1.2, crowd=160, cs=1.8, behind=-6, threat=0.2)
-    s.choose(P("marksman"), P("bulwark"), P("arsenal")); nest(3); s.risk(0.15, 0.3, 0.5)
+    s.choose(P("marksman"), P("bulwark"), P("underdog")); nest(3); s.risk(0.15, 0.3, 0.5)
     fight(s, "leaper", 2, 0.8, crowd=180, cs=2.0, gap=18)
     s.go(20); vent(s, -3.6); vent(s, 3.6, 14); s.z += 18; s.choose(P("airstrike"), P("secondwind"), W("rocket"))
     s.surge(320, 3.2, bloaters=4); say(s, "When Patient Zero blacks out, light a flare", 8)

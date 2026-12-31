@@ -58,10 +58,12 @@ struct Overlay: View {
             }
             if m.showSettings { SettingsView(m: m).transition(.opacity) }
             if m.showManual, let c = m.game?.content { ManualView(m: m, c: c).transition(.opacity) }
+            if m.showMutators, let c = m.game?.content { MutatorView(m: m, c: c).transition(.opacity) }
         }
         .animation(.easeOut(duration: 0.25), value: m.screen)
         .animation(.easeOut(duration: 0.2), value: m.showSettings)
         .animation(.easeOut(duration: 0.2), value: m.showManual)
+        .animation(.easeOut(duration: 0.2), value: m.showMutators)
     }
 }
 
@@ -69,7 +71,7 @@ struct IconButton: View {
     var icon: String; var label: String; var action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 17, weight: .heavy)).foregroundStyle(.white)
+            Glyph(icon, 17, .heavy).foregroundStyle(.white)
                 .frame(width: 42, height: 42).background(Circle().fill(Color.ink.opacity(0.55)))
                 .overlay(Circle().stroke(.white.opacity(0.2)))
         }.accessibilityLabel(label)
@@ -86,17 +88,21 @@ struct MenuView: View {
     var body: some View {
         ZStack {
             LinearGradient(stops: [.init(color: .ink.opacity(0.75), location: 0), .init(color: .clear, location: 0.32),
-                                   .init(color: .clear, location: 0.5), .init(color: .ink.opacity(0.92), location: 0.85)],
+                                   .init(color: .clear, location: 0.36), .init(color: .ink.opacity(0.92), location: 0.75)],
                            startPoint: .top, endPoint: .bottom).ignoresSafeArea()
             VStack(spacing: 0) {
                 HStack {
-                    IconButton(icon: "book.closed.fill", label: "Field manual") { m.game?.click(); m.showManual = true }
+                    IconButton(icon: Icons.pick("ui_manual"), label: "Field manual") { m.game?.click(); m.showManual = true }
+                    HStack(spacing: 10) {
+                        HStack(spacing: 4) { Glyph(Icons.pick("ui_feat"), 12).foregroundStyle(Color(hex: 0x3DFFC0)); Text("\(m.feats.earned.count)") }
+                        HStack(spacing: 4) { Glyph(Icons.pick("ui_star"), 12).foregroundStyle(Color.gold); Text("\(m.totalStars)") }
+                    }.font(heavy(13)).foregroundStyle(.white).padding(.horizontal, 12).frame(height: 30).background(Capsule().fill(Color.ink.opacity(0.55)))
                     Spacer()
-                    IconButton(icon: "gearshape.fill", label: "Settings") { m.game?.click(); m.showSettings = true }
+                    IconButton(icon: Icons.pick("ui_settings"), label: "Settings") { m.game?.click(); m.showSettings = true }
                 }.padding(.horizontal, 20)
-                VStack(spacing: -14) {
-                    Text("BARRAGE").font(heavy(compact ? (m.ladderOpen ? 38 : 46) : 62)).italic().foregroundStyle(.white)
-                    Text("BATTALION").font(heavy(compact ? (m.ladderOpen ? 31 : 37) : 50)).italic()
+                VStack(spacing: -12) {
+                    Text("BARRAGE").font(heavy(tall ? 40 : 48)).italic().foregroundStyle(.white)
+                    Text("BATTALION").font(heavy(tall ? 32 : 39)).italic()
                         .foregroundStyle(LinearGradient(colors: [.gold, .amber, Color(hex: 0xF07A10)], startPoint: .top, endPoint: .bottom))
                 }
                 .lineLimit(1).minimumScaleFactor(0.6)
@@ -105,78 +111,77 @@ struct MenuView: View {
                 .rotationEffect(.degrees(-4))
                 .padding(.horizontal, 24)
                 .accessibilityElement(children: .combine)
-                Spacer()
-                VStack(spacing: compact ? 9 : 12) {
-                    if let run = m.run, let rs = m.runStart { runCard(run, rs) }
-                    if compact && !m.commanders.isEmpty { CommanderPicker(m: m).transition(.opacity) }
-                    if compact && m.ladderOpen { RunSetupView(m: m).transition(.opacity) }
-                    HStack(spacing: 8) {
-                        Rectangle().fill(.white.opacity(0.3)).frame(height: 1)
-                        Text("HARBOR SPAN").font(heavy(13)).tracking(3).foregroundStyle(.white.opacity(0.8)).fixedSize()
-                        Rectangle().fill(.white.opacity(0.3)).frame(height: 1)
+                Spacer(minLength: 8)
+                VStack(spacing: 9) {
+                    if let n = m.notice {
+                        HStack(spacing: 6) { Glyph(Icons.pick("ui_lock"), 12); Text(n).font(small(13)) }
+                            .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(Capsule().fill(Color.ink.opacity(0.9))).transition(.opacity)
                     }
-                    HStack(spacing: 10) {
-                        ForEach(Array(m.operations.enumerated()), id: \.element) { k, i in stageCard(i, k) }
+                    if let s = m.saved {
+                        Button { m.game?.resumeSaved() } label: {
+                            HStack(spacing: 10) {
+                                Glyph(Icons.pick("ui_resume"), 16)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    Text("RESUME").font(heavy(15)).italic()
+                                    Text(s.label).font(small(11.5)).lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right").font(.system(size: 13, weight: .black))
+                            }
+                            .foregroundStyle(Color.ink).padding(.horizontal, 14).frame(height: 46)
+                            .background(Slant(k: 8).fill(Color.lime))
+                        }.buttonStyle(.plain).accessibilityLabel("Resume \(s.label)")
                     }
-                    if !compact {
-                        Text(m.stages[m.selected].subtitle.uppercased()).font(heavy(12)).tracking(1.5).foregroundStyle(.white.opacity(0.6))
+                    if m.runStart != nil { ModeTabs(m: m) }
+                    if m.runSelected, let run = m.run, let rs = m.start(of: m.mode) {
+                        runCard(run, rs)
+                        if !m.commanders.isEmpty { CommanderPicker(m: m).transition(.opacity) }
+                        if m.ladderOpen || !m.guided || m.mode != nil || !m.mutators.isEmpty { RunSetupView(m: m).transition(.opacity) }
+                    } else if !m.chapters.isEmpty {
+                        OperationsView(m: m).transition(.opacity)
                     }
-                    Button("DEPLOY") { m.game?.deploy() }
-                        .buttonStyle(ChunkyButton(size: compact ? 26 : 30))
-                        .scaleEffect(pulse ? 1.03 : 1)
+                    let open = m.runSelected || m.opOpen(m.selected)
+                    Button(!open ? "LOCKED" : m.saved != nil ? "START NEW" : "DEPLOY") { m.game?.deploy() }
+                        .buttonStyle(ChunkyButton(color: open ? .amber : Color(hex: 0x46536B), text: open ? .ink : .white.opacity(0.5), size: 24))
+                        .disabled(!open)
+                        .scaleEffect(pulse && open ? 1.02 : 1)
                         .padding(.horizontal, 20)
                 }
-                .padding(.horizontal, 20).padding(.bottom, compact ? 14 : 24)
+                .animation(.easeOut(duration: 0.2), value: m.notice)
+                .padding(.horizontal, 18).padding(.bottom, 14)
             }
         }
         .onAppear { withAnimation(.easeInOut(duration: 0.9).repeatForever()) { pulse = true } }
     }
 
-    var compact: Bool { m.runSelected }
+    var tall: Bool { !m.runSelected || m.ladderOpen || m.saved != nil }
 
     func runCard(_ run: RunDef, _ i: Int) -> some View {
-        let sel = m.runSelected
-        return Button { m.game?.selectRun() } label: {
-            HStack(spacing: 12) {
-                ZStack {
-                    if !m.grades[i].isEmpty { Text(m.grades[i]).font(heavy(32)).italic().foregroundStyle(gradeColor(m.grades[i])) }
-                    else { Image(systemName: "point.topleft.down.to.point.bottomright.curvepath.fill").font(.system(size: 26, weight: .bold)).foregroundStyle(Color.gold) }
-                }.frame(width: 40)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(run.name.uppercased()).font(heavy(18)).italic().foregroundStyle(.white)
-                    Text(m.threatCleared > 0 ? "Highest threat cleared: \(m.threatCleared) of \(m.maxThreat)" : "\(run.length) stages, \(run.acts?.count ?? 1) acts, one build").font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.7))
+        let md = m.modeDef
+        var sub = m.threatCleared > 0 ? "Highest threat cleared: \(m.threatCleared) of \(m.maxThreat)" : "\(run.length) stages, \(run.acts?.count ?? 1) acts, one build"
+        if let md = md {
+            let d = m.deepest(md.id)
+            sub = d > 0 ? "Best: \(d) \(md.id == "rush" ? "of \(md.length) bosses" : "legs"). \(md.desc)" : md.desc
+        }
+        return HStack(spacing: 12) {
+            ZStack {
+                if !m.grades[i].isEmpty { Text(m.grades[i]).font(heavy(30)).italic().foregroundStyle(gradeColor(m.grades[i])) }
+                else { Glyph(Icons.mode(m.mode), 24).foregroundStyle(Color.gold) }
+            }.frame(width: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text((md?.name ?? run.name).uppercased()).font(heavy(18)).italic().foregroundStyle(.white)
+                    Spacer(minLength: 0)
+                    Text(m.best[i] > 1 ? "\(m.best[i])" : "NEW").font(heavy(12)).foregroundStyle(m.best[i] > 1 ? .white.opacity(0.7) : Color.lime)
                 }
-                Spacer(minLength: 0)
-                Text(m.best[i] > 1 ? "\(m.best[i])" : "NEW").font(heavy(12)).foregroundStyle(m.best[i] > 1 ? .white.opacity(0.7) : Color.lime)
+                Text(sub).font(small(11.5)).foregroundStyle(.white.opacity(0.7)).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.vertical, compact ? 8 : 12).padding(.horizontal, 14).frame(maxWidth: .infinity)
-            .background(Slant().fill(sel ? Color.amber.opacity(0.35) : Color.ink.opacity(0.6)).background(Slant().fill(Color.ink.opacity(0.5))))
-            .overlay(Slant().stroke(sel ? Color.gold : .white.opacity(0.15), lineWidth: sel ? 2.5 : 1))
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Run, \(run.name)")
-    }
-
-    func stageCard(_ i: Int, _ k: Int) -> some View {
-        let locked = k > m.unlocked, sel = i == m.selected && !m.runSelected
-        return Button { if !locked { m.game?.select(i) } } label: {
-            VStack(spacing: compact ? 2 : 6) {
-                ZStack {
-                    if locked { Image(systemName: "lock.fill").font(.system(size: 22, weight: .bold)).foregroundStyle(.white.opacity(0.4)) }
-                    else if !m.grades[i].isEmpty { Text(m.grades[i]).font(heavy(30)).italic().foregroundStyle(gradeColor(m.grades[i])) }
-                    else { Text("\(k + 1)").font(heavy(30)).italic().foregroundStyle(.white) }
-                }.frame(height: compact ? 26 : 36).scaleEffect(compact ? 0.75 : 1)
-                Text(m.stages[i].name.uppercased()).font(heavy(12)).foregroundStyle(.white.opacity(locked ? 0.4 : 1))
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                Text(m.best[i] > 1 ? "\(m.best[i])" : (locked ? "LOCKED" : "NEW")).font(.system(size: 11, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.5))
-            }
-            .padding(.vertical, compact ? 5 : 9).padding(.horizontal, 6).frame(maxWidth: .infinity)
-            .background(Slant().fill(sel ? Color.cobalt.opacity(0.55) : Color.ink.opacity(0.6)))
-            .overlay(Slant().stroke(sel ? Color.sky : .white.opacity(0.15), lineWidth: sel ? 2.5 : 1))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Stage \(k + 1), \(m.stages[i].name)\(locked ? ", locked" : "")")
+        .padding(.vertical, 8).padding(.horizontal, 14).frame(maxWidth: .infinity)
+        .background(Slant().fill(Color.amber.opacity(0.25)).background(Slant().fill(Color.ink.opacity(0.75))))
+        .overlay(Slant().stroke(Color.gold, lineWidth: 2))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -188,9 +193,11 @@ struct HUDView: View {
                 IconButton(icon: "pause.fill", label: "Pause") { m.game?.click(); m.game?.pause() }
                 Group {
                     if let b = m.bossName {
-                        Text(b.uppercased()).font(heavy(15)).italic().tracking(2).foregroundStyle(Color.danger)
-                            .padding(.horizontal, 14).padding(.vertical, 6)
-                            .background(Slant(k: 6).fill(Color.ink.opacity(0.6)))
+                        Text(b.uppercased()).font(heavy(15)).italic().tracking(2).foregroundStyle(Color(hex: 0xFF6A5C))
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                            .padding(.horizontal, 16).padding(.vertical, 7)
+                            .background(Slant(k: 6).fill(Color.ink.opacity(0.88)))
+                            .overlay(Slant(k: 6).stroke(Color.danger.opacity(0.6), lineWidth: 1.5))
                             .frame(maxWidth: .infinity)
                     } else {
                         HStack(spacing: 6) {
@@ -203,7 +210,7 @@ struct HUDView: View {
                                         .animation(.linear(duration: 0.15), value: m.progress)
                                 }
                             }.frame(height: 8)
-                            Image(systemName: "exclamationmark.shield.fill").font(.system(size: 20, weight: .bold)).foregroundStyle(Color.danger)
+                            Glyph(Icons.pick("ui_skull"), 20).foregroundStyle(Color.danger)
                                 .shadow(color: .black.opacity(0.6), radius: 2)
                         }
                     }
@@ -212,6 +219,8 @@ struct HUDView: View {
             }.padding(.horizontal, 16).padding(.top, 4)
 
             Group {
+                if let b = m.bossHUD { BossMeter(b: b).padding(.top, -4) }
+                else if let g = m.goalHUD { GoalBadge(g: g).padding(.top, -4) }
                 if !m.build.isEmpty || m.armor > 0 {
                     BuildStrip(items: m.build, armor: m.armor).padding(.horizontal, 16)
                 }
@@ -318,6 +327,7 @@ struct PauseView: View {
             if let p = m.activePlan, p.threat > 0 {
                 Text((p.day > 0 ? "DAILY RUN · " : "") + "THREAT \(p.threat)").font(heavy(14)).tracking(2).foregroundStyle(levelHex(p.threat))
             }
+            if let g = m.goalHUD { GoalBadge(g: g) }
             if !m.build.isEmpty || !m.activeMods.isEmpty || m.weaponHUD != nil {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
@@ -337,6 +347,7 @@ struct PauseView: View {
                 Button("RESTART") { m.game?.restart() }.buttonStyle(ChunkyButton(color: .cobalt, text: .white, size: 17))
                 Button("QUIT") { m.game?.quit() }.buttonStyle(ChunkyButton(color: Color(hex: 0x46536B), text: .white, size: 17))
             }
+            Button("SAVE & EXIT") { m.game?.saveAndQuit() }.buttonStyle(ChunkyButton(color: Color(hex: 0x2E7D5B), text: .white, size: 15))
         }
     }
 }
@@ -349,10 +360,11 @@ struct ResultsView: View {
     var body: some View {
         Panel {
             VStack(spacing: 0) {
-                Outlined(s: r.won ? "VICTORY" : "DEFEAT", size: 40, color: r.won ? .gold : .danger)
+                if endless && !r.won { Outlined(s: "\(r.cleared) LEGS", size: 40, color: .gold) }
+                else { Outlined(s: r.won ? "VICTORY" : "DEFEAT", size: 40, color: r.won ? .gold : .danger) }
                 Text(heading.uppercased()).font(heavy(13)).tracking(2).foregroundStyle(.white.opacity(0.6)).lineLimit(1).minimumScaleFactor(0.7)
                 if r.isRun && !r.won {
-                    Text("Fell at \(m.stages[r.stage].name) · stage \((m.stages[r.stage].route?.depth ?? 0) + 1) of \(m.run?.length ?? 6)").font(.system(size: 12, weight: .semibold, design: .rounded))
+                    Text(fell).font(.system(size: 12, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white.opacity(0.5)).multilineTextAlignment(.center).padding(.top, 4)
                 }
             }
@@ -369,7 +381,7 @@ struct ResultsView: View {
             }
             if report, let c = m.game?.content { RunReport(c: c, s: r.stats) } else { summary }
             if r.won && r.hasNext {
-                Button("NEXT STAGE") { m.game?.start(r.stage + 1) }.buttonStyle(ChunkyButton())
+                Button("NEXT OPERATION") { m.game?.start(r.next ?? r.stage) }.buttonStyle(ChunkyButton())
             } else if let t = r.opened {
                 Button("PLAY THREAT \(t)") { m.game?.replay(nil) }.buttonStyle(ChunkyButton())
             } else if r.plan != nil {
@@ -385,14 +397,25 @@ struct ResultsView: View {
         }
         .onAppear { withAnimation(.spring(duration: 0.45, bounce: 0.5).delay(0.25)) { shown = true } }
     }
+    var endless: Bool { r.plan?.mode == "endless" }
+    var fell: String {
+        let n = (m.stages[r.stage].route?.depth ?? 0) + 1, at = m.stages[r.stage].name
+        if endless { return "Fell at \(at)" }
+        if r.plan?.mode == "rush" { return "Fell at \(at) · boss \(n) of \(m.content?.modeDefs.first { $0.id == "rush" }?.length ?? 9)" }
+        return "Fell at \(at) · stage \(n) of \(m.run?.length ?? 6)"
+    }
     @ViewBuilder var summary: some View {
-            if r.won {
+            if r.won || endless {
                 HStack(spacing: 20) {
+                    if !r.goals.isEmpty {
+                        Stars(n: r.stars, size: 24).scaleEffect(shown ? 1 : 2).opacity(shown ? 1 : 0)
+                    } else if r.won {
                     Text(r.grade).font(heavy(64)).italic().foregroundStyle(gradeColor(r.grade))
                         .frame(width: 96, height: 96)
                         .background(Slant(k: 16).fill(gradeColor(r.grade).opacity(0.15)))
                         .overlay(Slant(k: 16).stroke(gradeColor(r.grade), lineWidth: 3))
                         .scaleEffect(shown ? 1 : 2.5).opacity(shown ? 1 : 0).rotationEffect(.degrees(-6))
+                    }
                     VStack(alignment: .leading, spacing: 2) {
                         Text("SCORE").font(heavy(12)).foregroundStyle(.white.opacity(0.6))
                         Text("\(r.score)").font(heavy(34)).foregroundStyle(.white).monospacedDigit()
@@ -402,6 +425,17 @@ struct ResultsView: View {
             } else {
                 Text(advice).font(.system(size: 15, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.85))
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
+            if r.won && !r.goals.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(r.goals.enumerated()), id: \.offset) { _, g in
+                        HStack(spacing: 7) {
+                            Glyph(Icons.pick("ui_star"), 11).foregroundStyle(g.1 ? Color.gold : .white.opacity(0.25))
+                            Text(g.0).font(small(12.5)).foregroundStyle(.white.opacity(g.1 ? 0.95 : 0.5))
+                            Spacer(minLength: 0)
+                        }
+                    }
+                }
             }
             if let t = r.opened, let levels = m.run?.threats, levels.indices.contains(t - 1) {
                 VStack(spacing: 2) {
@@ -413,12 +447,15 @@ struct ResultsView: View {
             }
             if !r.earned.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
-                    ForEach(r.earned.prefix(r.opened == nil ? 3 : 2)) { IntelRow(l: $0, detail: false) }
-                    let more = r.earned.count - (r.opened == nil ? 3 : 2)
+                    let cap = r.opened == nil ? 3 : 2
+                    ForEach(r.earned.prefix(cap)) { IntelRow(l: $0, detail: true) }
+                    let more = r.earned.count - cap
                     if more > 0 { Text("+\(more) MORE IN THE FIELD MANUAL").font(heavy(10)).foregroundStyle(.white.opacity(0.6)) }
                 }
             }
-            SquadChart(values: r.stats.timeline, color: r.won ? .sky : .danger, mark: r.mark).frame(height: r.opened == nil && r.earned.isEmpty ? 64 : 44)
+            if r.earned.count < 3 && (r.goals.isEmpty || !r.won || r.earned.isEmpty) {
+                SquadChart(values: r.stats.timeline, color: r.won ? .sky : .danger, mark: r.mark).frame(height: r.opened == nil && r.earned.isEmpty ? 60 : 40)
+            }
             HStack {
                 stat("\(r.survivors)", "SAVED"); stat("\(r.stats.peak)", "PEAK")
                 stat("\(r.stats.kills)", "KILLS")
@@ -439,6 +476,7 @@ struct ResultsView: View {
     }
     var advice: String {
         let s = r.stats
+        if !r.isRun, let top = s.losses.max(by: { $0.value < $1.value })?.key, let a = top.advice { return a }
         if r.isRun {
             // On a long run the last stage explains the defeat better than the totals.
             if let w = s.worst, w.stage == r.stage, let a = w.cause.advice { return a }

@@ -88,8 +88,10 @@ final class IconAtlas {
         let fill = ctx(), halo = ctx()
         let cfg = UIImage.SymbolConfiguration(pointSize: 80, weight: .bold)
         for (i, n) in Array(Set(names)).sorted().prefix(cols * cols).enumerated() {
-            guard let img = UIImage(systemName: n, withConfiguration: cfg) else { continue }
             let cx = (i % cols) * cell, cy = (i / cols) * cell
+            let cg: CGImage
+            if let g = Icons.grey(n) { cg = g } else {
+            guard let img = UIImage(systemName: n, withConfiguration: cfg) else { continue }
             let k = 88 / max(img.size.width, img.size.height)
             let w = img.size.width * k, h = img.size.height * k
             let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1; fmt.opaque = true
@@ -98,7 +100,9 @@ final class IconAtlas {
                 img.withTintColor(.white, renderingMode: .alwaysOriginal)
                     .draw(in: CGRect(x: (CGFloat(cell) - w) / 2, y: (CGFloat(cell) - h) / 2, width: w, height: h))
             }
-            guard let cg = pic.cgImage else { continue }
+            guard let g = pic.cgImage else { continue }
+            cg = g
+            }
             let rect = CGRect(x: cx, y: size - cy - cell, width: cell, height: cell)
             fill.draw(cg, in: rect)
             halo.saveGState(); halo.clip(to: rect); halo.setBlendMode(.lighten)

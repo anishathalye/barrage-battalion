@@ -400,7 +400,7 @@ extension Simulation {
         if g.mystery { gates[i].mystery = false }
         if delta < 0 && mods.has(.countermand) && !countermandUsed {
             countermandUsed = true
-            if g.mult > 0 { g.mult = countermanded(g.mult) } else { g.value = -g.value }
+            countermand(&g)
             gates[i].mult = g.mult; gates[i].value = g.value
             delta = g.apply(count) - count
             trigger(.countermand)
@@ -425,6 +425,13 @@ extension Simulation {
             removeSoldiers(-delta, cause: .gate)
             if mods.has(.spite) && count > 0 { tac.spite += mods.p(.spite); trigger(.spite) }
         }
+    }
+
+    func countermand(_ g: inout Gate) {
+        if g.mult > 0 {
+            g.mult = countermanded(g.mult)
+            if stage.plan?.recruits != nil { g.value = turned(g.apply(count) - count); g.mult = 0 }
+        } else { g.value = turned(-g.value) }
     }
 
     func countermanded(_ m: Float) -> Float { stage.plan == nil ? 1 / m : min(1.25, 1 / m) }

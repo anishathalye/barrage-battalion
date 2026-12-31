@@ -24,6 +24,8 @@ extension SceneRenderer {
             case .ricochet: return V3(0.4, 2.6, 1.1)
             case .split: return V3(2.8, 2.2, 0.4)
             case .impact: return V3(3.0, 0.5, 1.0)
+            case .corrosive: return V3(1.5, 3.0, 0.1)
+            case .concussive: return V3(3.0, 2.4, 1.7)
             }
         }
         if let c = protoColor(sim.weaponDef) { tracers = [c] }
@@ -71,6 +73,12 @@ extension SceneRenderer {
             fx.explosion(p, r: r * 0.9, big: false)
             fx.ring(p + V3(0, 0.1, 0), SceneRenderer.volt * 3.5, 0.4, r * 1.4, 0.35)
             for _ in 0..<2 { fx.bolt(c, c + fx.rng.dir() * r, SceneRenderer.volt * 3) }
+        case .corrode:
+            label = "MELTDOWN!"; col = SceneRenderer.acid
+            fx.glow(c, col * 2.5, r * 0.9, 0.25)
+            fx.ring(p + V3(0, 0.1, 0), col * 3, 0.4, r * 1.3, 0.35)
+            fx.sparks(c, 10, col * 5, speed: 10, life: 0.35)
+            fx.smoke(c, 2, c: V3(0.35, 0.6, 0.2), size: 1.0, life: 0.7, a: 0.4, spread: 2)
         }
         if reactCooldown <= 0 && !fx.texts.contains(where: { $0.slot == .banner }) {
             reactCooldown = 4
@@ -158,6 +166,17 @@ extension SceneRenderer {
                 i = Instance(W(s.x, drop, z), yaw: cheer ? .pi * sat(endTime * 2) : -sim.squadVX * 0.02, s: ul.scale * pop)
                 i.anim = cheer ? V4(time * 7, 1, 6, 0) : V4(runPhase, squadMoving ? 0.9 : 0.1, 1, s.fire > 0 ? 1 : 0)
                 i.ext = V4(0.9, 0, -sim.squadVX * 0.008, 0)
+                if ul.rig == 7 {
+                    // Drones hover and bank into turns.
+                    let q = simd_quatf(angle: -sim.squadVX * 0.02, axis: V3(0, 1, 0)) * simd_quatf(angle: max(-0.35, min(0.35, -sim.squadVX * 0.025)), axis: V3(0, 0, 1))
+                    let k = ul.scale * pop
+                    i = Instance(W(s.x, drop + sin(time * 3) * 0.15, z), rot: q, scale: V3(k, k, k))
+                    i.anim = V4(time * 30, 0, 7, 0)
+                    i.ext = V4(0.9, 0, s.fire > 0 ? 0.3 : 0, 0)
+                    for a: Float in [-0.62, 0.62] { for o: Float in [-0.55, 0.55] {
+                        f.add.append(Frame.ground(W(s.x + a * k, drop + 2.35 * k + sin(time * 3) * 0.15, z + o * k), 0.3, 0.3, item.tint * 1.5, 0.5, .glow))
+                    } }
+                }
                 shadow(s.x, z, 0.8, 0.6)
                 f.decals.append(Frame.ground(W(s.x, 0.05, z), 0.85, 0.85, item.tint * 1.8, 0.8, .marker, uv: V4(0.14, 0.4, 0, 0)))
                 f.add.append(Frame.bill(W(s.x, 1.3, z), 1.3, item.tint, 0.3, .glow))
@@ -211,6 +230,10 @@ extension SceneRenderer {
             } else {
                 i = Instance(W(b.x, 0.12, b.z + 0.3 * s), yaw: .pi, s: (def.look == nil ? 1.0 : 0.9) * s * ul.scale)
                 i.anim = V4(time * 6, 0.6, 6, 0)
+                if ul.rig == 7 {
+                    i = Instance(W(b.x, -0.2 * s + sin(time * 3) * 0.08, b.z), yaw: .pi, s: 0.7 * s * ul.scale)
+                    i.anim = V4(0, 0, 7, 0)
+                }
             }
             i.ext.x = 0.8
             ul.mesh.batch.append(i)
@@ -305,6 +328,8 @@ extension SceneRenderer {
         if on { laneGuide(g, c) }
         guard !menuMode, d < 60 else { return }
         let a = sat((60 - d) / 15) * (0.3 + 0.7 * sat((d - sim.halfDepth * 0.3) / 3)) * (on || chosenGate < 0 ? 1 : 0.75)
+        // Neighboring names run together in the distance.
+        let named = fork || sim.exiting ? a : a * sat((40 - d) / 10)
         let face = gateFace(g)
         let size = min(fork ? 2.0 : 2.6, g.width * 0.62) * (on ? 1.12 + sin(time * 6) * 0.04 : 1) * appear
         let y = hh * (fork ? 0.95 : 1.25)
@@ -313,11 +338,11 @@ extension SceneRenderer {
         let words = face.name.split(separator: " ").map(String.init)
         let lines = words.count > 1 && r.font.width(face.name, 0.8) > g.width ? [words.dropLast().joined(separator: " "), words.last!] : [face.name]
         let widest = lines.map { r.font.width($0, 1) }.max() ?? 1
-        let th = min(1.0, (g.width - (fork ? 1.2 : 0.2)) / max(0.5, widest))
+        let th = min(1.0, (g.width - (fork ? 1.2 : 0.5)) / max(0.5, widest))
         // Fork names sit inside the pane, clear of the gantry and the HUD.
         let base = fork ? hh * 1.6 : hh * 2 + 0.7
         for (k, l) in lines.reversed().enumerated() {
-            r.font.draw(l, at: W(g.x, base + Float(k) * th * 0.85, g.z - 0.1), h: th, color: V3(1, 1, 1), alpha: a, into: &f.text)
+            r.font.draw(l, at: W(g.x, base + Float(k) * th * 0.85, g.z - 0.1), h: th, color: V3(1, 1, 1), alpha: named, into: &f.text)
         }
         if g.sacrifice > 0 {
             var gg = g

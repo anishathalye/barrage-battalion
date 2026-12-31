@@ -6,7 +6,7 @@ public final class Simulation {
     public let content: Content
     public let rules: Rules
     public let stageIndex: Int
-    public let stage: StageDef
+    public internal(set) var stage: StageDef
     public let dt: Float
     public var rng: RNG
 
@@ -142,6 +142,7 @@ public final class Simulation {
         }
         setupMastery(loadout)
         setupTactics(loadout)
+        if loadout != nil { trackStrength() }
         stats.peak = count
         syncSoldiers(instant: true)
         spawnAhead()
@@ -218,7 +219,10 @@ public final class Simulation {
         for s in supports { gear *= 1 + content.supportDefs[s.def].share }
         // Each hard route taken on the way raises the worth of the survivors.
         for p in path { gear *= 1 + ((content.stages[p].route?.scoreMult ?? 1) - 1) * 0.4 }
-        return Int(Float(count * rules.scorePerSoldier) * gear * threatScore)
+        // Deep in Endless, compounding gear would otherwise swamp every other source of points.
+        var n = Float(count)
+        if stage.plan?.track != nil { gear = min(gear, 30); n = min(n, 600) + max(0, n - 600).squareRoot() * 10 }
+        return Int(min(1e15, n * Float(rules.scorePerSoldier) * gear * threatScore))
     }
 
     public var grade: String {
@@ -619,7 +623,7 @@ public final class Simulation {
                 }
             }
         }
-        for i in barrels.indices where barrels[i].alive {
+        for i in barrels.indices where i < barrels.count && barrels[i].alive {
             if !barrels[i].rolling || barrels[i].z - squadZ < 32 { barrels[i].z -= barrels[i].drift * dt }
             if barrels[i].fuse > 0 && tick >= barrels[i].fuse { damageBarrel(i, barrels[i].hp + 1); continue }
             let b = barrels[i]
@@ -703,7 +707,7 @@ public final class Simulation {
     }
 
     func damageBarrel(_ i: Int, _ dmg: Float) {
-        guard barrels[i].alive else { return }
+        guard i < barrels.count, barrels[i].alive else { return }
         barrels[i].hp -= dmg * (1 + mods.p(.salvage))
         barrels[i].lastHit = tick
         let b = barrels[i]
@@ -718,7 +722,7 @@ public final class Simulation {
         brokeBarrel(b)
         if loot && mods.has(.scavenger) { recruit(mods.p(.scavenger)) }
         if b.group != 0 && leader?.unlinked != true {
-            for j in barrels.indices where barrels[j].alive && barrels[j].group == b.group {
+            for j in barrels.indices where j < barrels.count && barrels[j].alive && barrels[j].group == b.group {
                 if mods.has(.locksmith) {
                     barrels[j].group = 0
                     barrels[j].hp = min(barrels[j].hp, barrels[j].maxHP * (1 - mods.p(.locksmith)))
@@ -1396,7 +1400,7 @@ public final class Simulation {
                 }
             }
             if big {
-                for j in barrels.indices where barrels[j].alive {
+                for j in barrels.indices where j < barrels.count && barrels[j].alive {
                     let dx = barrels[j].x - x, dz = barrels[j].z - z
                     let d2 = dx * dx + dz * dz
                     guard d2 < (r + barrels[j].radius) * (r + barrels[j].radius) else { continue }

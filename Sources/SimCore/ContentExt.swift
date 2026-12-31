@@ -134,6 +134,12 @@ public struct PlanDef: Codable {
     public var tier: Int?
     /// How hard the boss presses, from 0. Raises the pace and weight of its attacks.
     public var fury: Float?
+    /// Endless only: how closely this leg follows the strength the squad brings, from 0 to 1.
+    public var track: Float?
+    /// Endless only: scale on the recruits bosses drop and perks earn, so squads stop compounding.
+    public var supply: Float?
+    /// Scale on recruits along the road once `track` has resized the plan.
+    var recruits: Float?
 }
 
 public struct DirectorDef: Codable {

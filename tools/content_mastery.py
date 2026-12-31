@@ -96,7 +96,7 @@ def build(mod, c):
                     env("SKD", 7.5), 2.6, 26, 40, splash=2.1, spread=1.0, knockback=2.5, maxStreams=14, crowdValue=1.2)
     protos = [
         proto("dragon", "Dragon's Breath", "flame.circle", "A torrent of fire that leaves the whole road burning.",
-              flamer, "concussive", "pyromaniac", "dragon", 1.5, damage=round(flamer["damage"] * 1.25, 2), range=20, pierce=10),
+              flamer, "concussive", "pyromaniac", "dragon", 1.5, damage=round(flamer["damage"] * 1.5, 2), range=21, pierce=10),
         proto("buzzsaw", "Buzzsaw", "gearshape.2.fill", "Oversized blades burst through the crowd around each cut.",
               disc, "ricochet", "overkill", "saw", 1.2, damage=round(disc["damage"] * 1.5, 2), pierce=12),
         proto("swarm", "Hornet Swarm", "ant.fill", "Every missile releases two more that hunt fresh targets.",
@@ -106,7 +106,7 @@ def build(mod, c):
     old = [w for w in c["weapons"] if "proto" in w]
     c["weapons"] = base + [flamer, disc, seeker] + old + protos
     for w in c["weapons"]:
-        k = dict(grenade=env("GRD", 0.92), minigun=env("MGD", 1.1), rocket=env("RKD", 1.2), shotgun=env("SGD", 1.1), sniper=env("SND", 1.12), cryocannon=1.1, venom=1.15).get(w["id"])
+        k = dict(grenade=env("GRD", 1.05), tesla=env("TSD", 1.12), inferno=1.2, stormcaller=1.15, minigun=env("MGD", 1.1), rocket=env("RKD", 1.2), shotgun=env("SGD", 1.15), sniper=env("SND", 1.12), cryocannon=1.1, venom=1.15).get(w["id"])
         if k: w["damage"] = round(w["damage"] * k, 2)
         B.WDPS[w["id"]] = w["damage"] * w["fireRate"]
 
@@ -252,11 +252,11 @@ def build(mod, c):
              rules=["Many gates hide a gamble that usually pays double", "Starts with a piece of contraband",
                     "Contraband turns up more often", "Dodges give a stronger boost"],
              gamble=0.5, startPerk="!", contraband=1.6, mod=mod("Gambler", "", dodge=1.3, damage=env("GDMG", 1.0))),
-        dict(id="sapper", name="Sapper", icon="burst.circle.fill", color=[1.0, 0.55, 0.15],
+        dict(id="sapper", name="Sapper", icon="hammer.fill", color=[1.0, 0.55, 0.15],
              desc="Turns the road ahead into a minefield.",
              rules=["Starts with a Grenade Launcher", "Lays a mine ahead of the squad every few seconds",
-                    "Explosions are 25% bigger", "Your soldiers deal 25% less damage"],
-             mines=3.0, startWeapon="grenade", mod=mod("Sapper", "", blast=1.25, damage=env("SDMG", 0.75))),
+                    "Explosions are 25% bigger", "Your soldiers deal 10% less damage"],
+             mines=2.5, startWeapon="grenade", mod=mod("Sapper", "", blast=1.25, damage=env("SDMG", 0.9))),
     ]
 
     # ---- Chunks
@@ -421,17 +421,17 @@ def build(mod, c):
     CURVE = [(12, 40, 10, 1.05, 1.0, 0.75, 2.0, 0),
              (55, 85, 25, 0.9, 0.9, 0.9, 1.5, 0.25),
              (100, 145, 52, 1.15, 1.2, 1.0, 2.0, 0.3),
-             (165, 225, 100, 1.35, 1.45, 1.1, 2.1, 0.35),
-             (250, 325, 175, 1.55, 1.7, 1.15, 2.15, 0.4),
-             (360, 450, 280, 1.75, 1.95, 1.2, 2.0, 0.45)]
+             (165, 225, 100, 1.3, 1.4, 1.1, 1.95, 0.35),
+             (250, 325, 175, 1.55, 1.7, 1.15, 2.3, 0.4),
+             (360, 450, 280, 1.75, 1.95, 1.2, 2.35, 0.45)]
     BITE = [1.0, 1.2, 1.5, 1.9, 2.2, 2.5]
     HOLD = [1.4, 1.45, 1.5, 1.6, 1.75, 1.9]
-    FURY = [0.0, 0.05, 0.2, 0.35, 0.5, 0.6]
+    FURY = [0.0, 0.05, 0.2, 0.3, 0.5, 0.7]
     ACTS = [("Harbor Span", 0), ("The Crossing", 2), ("Ground Zero", 4)]
     BOSS = {("harbor", 1): ["foreman", "dredger"], ("desert", 2): ["hijacker", "broodmother", "foreman"],
             ("desert", 3): ["hijacker", "wrecker", "broodmother"], ("frost", 2): ["plowman", "hijacker"],
             ("frost", 3): ["plowman", "wrecker", "bruiser"], ("city", 4): ["broodmother", "hijacker", "bruiser"],
-            ("dam", 4): ["warden", "dredger", "wrecker"], ("city", 5): ["patientzero"], ("dam", 5): ["patientzero"]}
+            ("dam", 4): ["warden", "warden", "dredger"], ("city", 5): ["patientzero"], ("dam", 5): ["patientzero"]}
     FOES = dict(frost=["leaper"], city=["mender", "carrier"], dam=["carrier"], desert=["burrower"])
     TERRAIN = dict(dunes="open", canyon="canyon", truckstop="stop", boneyard="junk", mesa="canyon", mirage="open", refinery="stop")
     SP, SA, SM = [P(), P(), P()], [A(), A(), A()], [A(), P(), D(0.25)]
@@ -442,11 +442,11 @@ def build(mod, c):
         a, b, pw, df, th, cr, bh, el = CURVE[depth]
         p = dict(slots=slots, start=a, end=int(b * (0.95 if hard else 1.0) * k.pop("grow", 1.0)), power=pw * env(f"PW{depth}", 1.0),
                  diff=round(df * GD * env(f"GD{depth}", 1.0) * (env("ED", 1.15) if hard else 1.0), 3),
-                 threat=round(th * GT * (env("ET", 1.25) if hard else 1.0), 3), bossHold=round(HOLD[depth] * env("HOLD", 1.0), 2),
+                 threat=round(th * GT * (env("ET", 1.3) if hard else 1.0), 3), bossHold=round(HOLD[depth] * env("HOLD", 1.0), 2),
                  bossBite=round(BITE[depth] * env("BB", 1.0) * (1.2 if hard else 1.0), 2), crowd=cr * (1.1 if hard else 1.0),
                  bosses=k.pop("bosses", BOSS.get((region, depth), ["foreman"])),
-                 bossHP=round(bh * GB * env(f"GB{depth}", 1.0) * (env("EB", 1.08) if hard else 1.0), 3),
-                 fury=round(FURY[depth] * env("FURY", 1.0) + (env("EF", 0.15) if hard else 0), 2),
+                 bossHP=round(bh * GB * env(f"GB{depth}", 1.0) * (env("EB", 1.16) if hard else 1.0), 3),
+                 fury=round(FURY[depth] * env("FURY", 1.0) + (env("EF", 0.3) if hard else 0), 2),
                  escort=150 + depth * 20, elites=el * (1.6 if hard else 1.0), tags=["hard" if hard else "safe"])
         if hard:
             p["champion"] = env("CH", 1.0 if depth >= 2 else 0.6)
@@ -470,10 +470,13 @@ def build(mod, c):
         half = len(sl) // 2
         slots = " ".join(sl[:half] + mid.split() + sl[half:-2] + late + sl[-2:])
         p = plan(depth, hard, region, slots, k)
+        if depth:
+            # Bonus spoils compound, so elite bosses toughen with depth and safer ones ease off.
+            p["bossHP"] = round(p["bossHP"] * (1 + 0.06 * (depth - 1) if hard else 0.9), 3)
         rt_ = dict(depth=depth, threat=threat, threatText=tt, rewardText=rt)
         if hard:
             rt_["scoreMult"] = 1.5
-            if spoils: rt_["bonus"] = BONUS
+            if spoils: rt_["bonus"] = [W("^"), dict(share=0.1), D(0.15)]
         if spoils: rt_["spoils"] = spoils
         d = dict(id="run-" + i, name=name, subtitle=f"{names[region]} · Stage {depth + 1}", startSquad=1 if depth == 0 else p["start"],
                  startWeapon="rifle", look=lk, region=region, route=rt_, plan=p, events=[], par=8000 + depth * 5000 + (4000 if hard else 0))
@@ -526,10 +529,13 @@ def build(mod, c):
                  frost=["Fir Hollow", "Ice Shelf", "Snow Line"], city=["Old Quarter", "Night Market", "Rail Yards"],
                  dam=["Intake", "Penstock", "Control Deck"])
     LEN = 40
-    EK = env("EK", 1.07)
+    EK, E0, ES, ET_, ER = env("EK", 1.14), env("E0", 0.8), env("ES", 0.6), env("ETR", 0.6), env("ER", 0.15)
+    EB0, ESU = env("EB0", 0.85), env("ESU", 0.12)
     endless = []
     def leg(d, side):
-        tier = min(5, 1 + d)
+        # Legs are shorter than run stages, so the curve climbs more slowly.
+        x = min(5.0, 1 + d * ES)
+        tier = int(x)
         over = max(0, d - 4)
         region = ORDER[(d // 2 + side * 2 * (d > 0)) % 5] if d else "harbor"
         hard = side == 1
@@ -539,23 +545,38 @@ def build(mod, c):
         if d == 0: a, b = "A", "P"
         hz = {"desert": "O", "harbor": "H"}.get(region, "R")
         slots = f"F {a} G {hz} X {b} L F G {'S' if hard else 'G'} {hz} F G"
-        p = plan(tier, hard, region, slots, dict(bosses=["patientzero"] if d % 10 == 9 else POOLS[region], tier=tier))
-        g = 1 + 0.06 * over
-        p["start"] = int(p["start"] * g); p["end"] = int(p["end"] * g)
-        p["power"] = round(p["power"] * (1 + 0.08 * over), 1)
-        k = EK ** over
-        p["diff"] = round(p["diff"] * k, 3); p["threat"] = round(p["threat"] * (1 + (k - 1) * 0.6), 3)
-        p["bossHP"] = round(p["bossHP"] * k, 3); p["elites"] = round(min(1.5, p["elites"] + 0.03 * over), 2)
-        if over: p["champion"] = 1.0 if hard else min(1.0, 0.2 + 0.05 * over)
+        bosses = ["patientzero"] if d % 10 == 9 else ["foreman", "dredger"] if d < 2 else POOLS[region]
+        p = plan(tier, hard, region, slots, dict(bosses=bosses, tier=tier))
+        q = plan(min(5, tier + 1), hard, region, slots, dict(bosses=bosses))
+        t = x - tier
+        for key in ("start", "end", "power", "diff", "threat", "bossHold", "bossBite", "crowd", "bossHP", "fury", "elites"):
+            p[key] = p[key] + (q[key] - p[key]) * t
+        g = 1 + 0.08 * over
+        sup = max(0.25, 1 - ESU * over)
+        p["start"] = int(p["start"] * g); p["end"] = int(p["start"] * (1 + (p["end"] * g / p["start"] - 1) * sup))
+        if over: p["supply"] = round(sup, 2)
+        p["power"] = round(p["power"] * (1.2 ** over), 1)
+        # From the third leg the road partly follows the squad's strength, and past the fifth it presses harder each time.
+        k = E0 * (EK ** over)
+        p["diff"] = round(p["diff"] * k, 3); p["threat"] = round(p["threat"] * (1 + (k - 1) * 0.4), 3)
+        p["bossHP"] = round(p["bossHP"] * k * EB0, 3); p["elites"] = round(min(1.5, p["elites"] + 0.03 * over), 2)
+        p["fury"] = round(min(1.8, p["fury"] + 0.1 * over), 2)
+        p["bossBite"] *= 1 + 0.03 * over
+        for key in ("bossHold", "bossBite", "crowd"): p[key] = round(p[key], 2)
+        if d < 3 and hard:
+            # The first elite legs are an invitation, not a wall.
+            p["champion"] = 0.3; p["ambush"] = 0; p["bossBite"] = round(p["bossBite"] * 0.85, 2); p["fury"] = round(p["fury"] * 0.5, 2)
+        if d >= 2: p["track"] = round(min(ET_, ER * (d - 1)), 2)
+        if over: p["champion"] = 1.0 if hard else round(min(1.0, 0.2 + 0.05 * over), 2)
         if over > 3 and not hard: p["ambush"] = 1
         rt_ = dict(depth=d, threat=3 if hard else 1, mode="endless",
-                   threatText="Champion boss and ambushes" if hard else "Steady pressure",
+                   threatText=("Champion boss and ambushes" if over else "Tougher boss and more elites") if hard else "Steady pressure",
                    rewardText="Bonus spoils" if hard else "One pick")
         if d < LEN - 1:
             rt_["spoils"] = [SP, SA, SM][d % 3]
-            if hard: rt_["bonus"] = BONUS
+            if hard: rt_["bonus"] = [dict(troops=max(5, int(p["end"] * r["share"] * sup))) if over and "share" in r else r for r in BONUS]
         if hard: rt_["scoreMult"] = 1.5
-        if d == 0: rt_["kit"] = [W("*"), P(), D(0.3)]
+        if d == 0: rt_["kit"] = [W("*"), P(), D(0.3), F(0.2)]
         lk = (2 if hard else d % 2) if region in ("frost", "city", "dam") else (3 if hard else d % 3)
         endless.append(dict(id=f"end-{d}{'ab'[side]}", name=SPOTS[region][(d + side) % 3], subtitle=f"{names[region]} · Leg {d + 1}",
                             startSquad=p["start"], startWeapon="rifle", look=lk, region=region, route=rt_, plan=p, events=[], par=20000 + d * 5000))
@@ -587,10 +608,10 @@ def build(mod, c):
                          look=(2 if d >= 4 else 0) if region in ("frost", "city", "dam") else 1, region=region, route=rt_, plan=p, events=[], par=15000))
 
     c["modes"] = [
-        dict(id="endless", name="Endless", desc="Cross every region on a road that keeps getting harder. See how many legs you last.",
+        dict(id="endless", name="Endless", desc="Enemies scale with your squad and press harder each leg. See how far you last.",
              start="end-0a", length=LEN, par=int(env("EPAR", 900000))),
         dict(id="rush", name="Boss Rush", desc="All nine bosses back to back. Every boss is a champion. Build between fights.",
-             start="rush-0", length=len(RUSH), rules=["bossRush"], par=int(env("BPAR", 150000))),
+             start="rush-0", length=len(RUSH), rules=["bossRush"], par=int(env("BPAR", 400000))),
     ]
 
     # ---- Threat levels
@@ -618,7 +639,7 @@ def build(mod, c):
         th("Champions", "Every boss is a champion with an extra attack.", "champion", "champions"),
         th("Field Shortage", "Nothing heals or reinforces the squad.", "attrition", "noMedkits"),
         th("Frenzied", "Hordes move faster and bosses attack more often.", "speed", speed=1.1, recover=0.8),
-        th("Last Call", "Bosses wear the squad down from the first second.", "boss", "lastCall", hordeHP=1.1),
+        th("Last Call", "Bosses wear the squad down from the first second.", "boss", "lastCall"),
     ]
 
     def mu(i, name, desc, icon, score, *rules, **k): return dict(th(name, desc, icon, *rules, **k), id=i, score=score)
@@ -682,9 +703,9 @@ def feats(c):
     f("flipper", "Turncoat", "Shoot 10 red gates blue.", "flips", 10, "perk:insurance", total=True, icon="rule_gate")
     f("salvager", "Salvage Rights", "Break 100 barrels.", "barrels", 100, "perk:locksmith", total=True, icon="rule_barrel")
     f("crossing", "Across the Span", "Clear 2 stages in one run.", "depth", 2, "mode:endless", "perk:snowball", total=True, icon="ui_endless")
-    f("chemist", "Field Chemistry", "Set off 150 reactions in one outing.", "reactions", 150, "attachment:corrosive", icon="attach_shock")
-    f("streak", "Unbroken", "Kill 500 enemies without losing a soldier.", "streak", 500, "perk:overkill", total=True, icon="ui_kills")
-    f("pyro", "Scorched Earth", "Kill 5,000 enemies.", "kills", 5000, "weapon:flamer", total=True, icon="weapon_flamer")
+    f("chemist", "Field Chemistry", "Set off 300 reactions in one outing.", "reactions", 300, "attachment:corrosive", icon="attach_shock")
+    f("streak", "Unbroken", "Kill 2,000 enemies without losing a soldier.", "streak", 2000, "perk:overkill", total=True, icon="ui_kills")
+    f("pyro", "Scorched Earth", "Kill 10,000 enemies.", "kills", 10000, "weapon:flamer", total=True, icon="weapon_flamer")
     f("disarm", "Disarmed", "Break 5 boss arms.", "arms", 5, "attachment:concussive", total=True, icon="ui_target")
     f("liberator", "Liberator", "Free 5 caged support units.", "rescues", 5, "support:engineer", total=True, icon="ui_troops")
     f("hunter", "Specialist", "Kill 60 special enemies.", "specials", 60, "weapon:seeker", total=True, icon="ui_target")
@@ -695,12 +716,12 @@ def feats(c):
     f("lights", "Lights On", "Light 10 flares.", "flares", 10, "perk:spotlight", total=True, icon="rule_darkness")
     f("omelette", "Omelette", "Destroy 15 egg pods.", "pods", 15, "perk:meltdown", total=True, icon="rule_mutation")
     f("prototype", "Field Prototype", "Assemble a prototype weapon.", "protos", 1, "perk:arsenal", total=True, icon="ui_damage")
-    f("loaded", "Loaded Out", "Hold 10 perks at once.", "perksHeld", 10, "perk:entourage", total=True, icon="ui_manual")
+    f("loaded", "Loaded Out", "Hold 12 perks at once.", "perksHeld", 12, "perk:entourage", total=True, icon="ui_manual")
     f("price", "Price of Victory", "Take 6 sacrifice gates.", "sacrifices", 6, "perk:loan", total=True, icon="rule_attrition")
-    f("stagger", "Off Balance", "Stagger bosses 10 times.", "staggers", 10, "perk:adrenaline", total=True, icon="rule_boss")
+    f("stagger", "Off Balance", "Stagger bosses 20 times.", "staggers", 20, "perk:adrenaline", total=True, icon="rule_boss")
     f("champion", "Giant Killer", "Defeat a champion boss.", "champions", 1, "mode:rush", "mutator:champions", total=True, icon="ui_bossrush")
-    f("flawless", "Untouchable", "Defeat a boss without taking a hit.", "flawless", 1, "perk:jackpot", total=True, icon="ui_star")
-    f("clean", "Clean Driving", "Clear a hazardous stage without hitting a road hazard.", "cleanRoad", 1, "perk:decoy", total=True, icon="ui_route")
+    f("flawless", "Untouchable", "Defeat 5 bosses without taking a hit from them.", "flawless", 5, "perk:jackpot", total=True, icon="ui_star")
+    f("clean", "Clean Driving", "Clear 3 hazardous stages without hitting a road hazard.", "cleanRoad", 3, "perk:decoy", total=True, icon="ui_route")
     f("ambushed", "Eyes Open", "Survive 15 ambushes.", "ambushes", 15, "mutator:ambush", "perk:moths", total=True, icon="rule_ambush")
     f("doors", "Right on Time", "Pass through 20 open blast doors.", "doors", 20, "mutator:minefield", total=True, icon="region_dam")
     # Wins
@@ -712,7 +733,7 @@ def feats(c):
     f("staff", "General Staff", "Win with 3 different commanders.", "commandersWon", 3, "mutator:elite", total=True, icon="ui_medal")
     f("staff6", "Supreme Command", "Win with all 6 commanders.", "commandersWon", 6, total=True, icon="ui_medal")
     f("solo", "No Backup", "Win without a support unit.", "soloWins", 1, "mutator:noproto", total=True)
-    f("smuggler", "Smuggler", "Win while carrying contraband.", "contraWins", 1, "mutator:oneway", total=True)
+    f("smuggler", "Smuggler", "Win while carrying 3 pieces of contraband.", "contraWins", 1, "mutator:oneway", total=True)
     f("gauntlet", "Gauntlet Runner", "Win after taking 3 elite routes.", "gauntlet", 1, "mutator:enrage", total=True, icon="ui_elite")
     f("protowin", "Proven Design", "Win holding a prototype.", "protoWins", 1, total=True)
     for t, u in ((3, "mutator:attrition"), (5, "mutator:hunters"), (10, None), (15, None), (20, None)):
@@ -745,7 +766,7 @@ def feats(c):
         if "proto" not in w and w["id"] != "rifle":
             f("winw-" + w["id"], w["name"] + " Ace", f"Win holding the {w['name']}.", "winw_" + w["id"], 1, total=True, icon="weapon_" + w["id"])
     f("army", "Battalion", "Field 600 soldiers at once.", "peak", 600, total=True, icon="ui_troops")
-    f("kills50k", "Exterminator", "Kill 50,000 enemies.", "kills", 50000, total=True, icon="ui_kills")
+    f("kills50k", "Exterminator", "Kill 250,000 enemies.", "kills", 250000, total=True, icon="ui_kills")
     f("bosses100", "Centurion", "Defeat 100 bosses.", "bosses", 100, total=True, icon="ui_skull")
-    f("blitz", "Blitz", "Defeat 3 bosses in under 20 seconds each in one run.", "blitz", 3, icon="ui_timer")
+    f("blitz", "Blitz", "Defeat 5 bosses in under 20 seconds each in one run.", "blitz", 5, icon="ui_timer")
     return out

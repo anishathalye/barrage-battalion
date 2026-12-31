@@ -207,9 +207,9 @@ def build(B):
              mod=mod("Ranger", "", damage=env("RDMG", 1.0))),
         dict(id="marshal", name="Marshal", icon="shield.lefthalf.filled.badge.checkmark", color=[1.0, 0.4, 0.35],
              desc="Commands from behind heavy support.",
-             rules=["Starts with a support unit", "Support units deal 40% more damage", "More support caches",
-                    "Your soldiers deal 35% less damage"],
-             startSupport="*", mod=mod("Marshal", "", support=1.4, damage=env("MDMG", 0.65), supports=1.5), unlockAct=2),
+             rules=["Starts with a support unit", "Support units deal 60% more damage", "More support caches",
+                    "Your soldiers deal 25% less damage"],
+             startSupport="*", mod=mod("Marshal", "", support=1.6, damage=env("MDMG", 0.75), supports=1.5), unlockAct=2),
     ]
 
     # ---- Chunks

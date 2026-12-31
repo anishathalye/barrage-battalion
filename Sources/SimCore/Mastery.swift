@@ -55,6 +55,32 @@ extension Simulation {
         mst.nextMine = ticks(4); mst.nextDecoy = ticks(5); mst.nextMark = ticks(3)
     }
 
+    /// Deep Endless legs follow part of the strength the squad brings, so a runaway build
+    /// still meets resistance and a lagging one is not wiped out at once.
+    func trackStrength() {
+        guard var plan = stage.plan, let t = plan.track, t > 0 else { return }
+        let n = max(1, Float(count) + armor * 0.5)
+        let power = max(1, dps / effectiveShooters(count) * (weaponDef.crowdValue ?? 1))
+        let kn = powf(clamp(n / plan.start, 0.25, 500), t)
+        let kp = powf(clamp(power / plan.power, 0.25, 1e6), t)
+        // Enemies follow the squad, but recruits keep to the authored plan, so a lead does not compound.
+        // A lagging squad gets part of the boost, which helps it recover without feeding a loop.
+        plan.recruits = 1 / max(kn, 0.8)
+        plan.start *= kn; plan.end *= kn; plan.power *= kp
+        guard let ev = content.direct(stage: stageIndex, seed: runSeed, tracked: plan) else { return }
+        stage.plan = plan
+        stage.events = ev
+    }
+
+    /// Scale on recruits from bosses and perks. 1 outside deep Endless legs.
+    var supply: Float { (stage.plan?.supply ?? 1) * (stage.plan?.recruits ?? 1) }
+
+    /// Soldiers a turned penalty gate is worth. In Endless this stays near the authored scale.
+    func turned(_ n: Int) -> Int {
+        guard let plan = stage.plan, plan.recruits != nil else { return n }
+        return min(n, max(1, Int(plan.start * supply * 0.12)))
+    }
+
     func tally(_ k: String, _ n: Int = 1) { stats.tally[k, default: 0] += n }
     func tallyMax(_ k: String, _ n: Int) { if n > (stats.tally[k] ?? 0) { stats.tally[k] = n } }
 
@@ -289,9 +315,11 @@ extension Simulation {
     func gamble(_ i: Int) {
         let g = gates[i]
         guard !g.isSpecial, !g.shootable, g.sacrifice == 0, g.drift == 0 else { return }
-        let v = Float(max(2, abs(g.apply(count) - count)))
+        let d = g.apply(count) - count
+        let v = Float(max(2, abs(d)))
+        let stake = d < 0 ? Float(max(2, turned(-d))) : v
         gates[i].mult = 0
-        gates[i].value = rng.unit() < 0.65 ? Int((v * mods.p(.roulette)).rounded()) + 1 : -max(1, Int(v * mods.c(.roulette)))
+        gates[i].value = rng.unit() < 0.65 ? Int((stake * mods.p(.roulette)).rounded()) + 1 : -max(1, Int(v * mods.c(.roulette)))
         gates[i].mystery = !mods.has(.spotlight)
     }
 
@@ -351,6 +379,7 @@ extension Simulation {
             lightFlare(b.x, b.z)
         case .pod:
             tally("pods")
+            if !inBossFight { tally("roadPods") }
             cue(.hatch, b.x, b.z, every: 20)
         case .cage: tally("rescues")
         default: break
@@ -610,7 +639,6 @@ extension Simulation {
         if d.special { tally("specials"); tally("kill_" + d.id) }
         if d.behavior == .carrier { release(e, d, n: 3) }
         if e.mutation == .volatile {
-            cue(.elite, e.x, e.z)
             pendingBlasts.append((e.x, e.z, 3.5, e.maxHP * 0.4, true))
             if e.z - squadZ < 8 && !inBossFight && !hazards.contains(where: { $0.live }) {
                 addHazard(x: e.x, half: 1.8, hitAt: tick + ticks(1.4), loss: 0.25)
@@ -736,6 +764,22 @@ extension Simulation {
     /// Bosses on runs and in the later operations enrage instead of crumbling.
     var fierce: Bool { content.director?.enrage != nil && (stage.plan != nil || (stage.op != nil && stage.op?.gentle != true)) }
 
+    /// Seconds until the boss enrages. Nil when it never will.
+    public var enrageIn: Float? {
+        guard fierce, let b = boss, inBossFight else { return nil }
+        return max(0, exposeTime(content.bosses[b.def]) * (content.director?.enrage ?? 1) - Float(tick - bossStartTick) * dt)
+    }
+
+    /// Progress toward staggering the boss, 0 to 1.
+    public var staggerMeter: Float {
+        guard fierce, let b = boss, let need = content.director?.stagger else { return 0 }
+        if tick < b.staggerUntil { return 1 }
+        return min(1, b.stagger / (need * (1 + Float(mst.staggers) * 0.6)))
+    }
+
+    /// The boss is hidden in darkness and takes half damage.
+    public var bossHidden: Bool { boss.map { tick < $0.darkUntil && tick >= $0.litUntil } ?? false }
+
     func runQueue() {
         while let q = mst.queue.first, q.at <= tick {
             mst.queue.removeFirst()
@@ -855,13 +899,14 @@ extension Simulation {
             if chosenRoute == nil {
                 let m = stage.route?.mode ?? "run"
                 tally(m + "Wins")
+                guard stage.route?.mode == nil else { return }
                 if let c = leader { tally("win_" + c.id) }
                 tally("winw_" + content.weapons[content.baseWeapon(weapon)].id)
                 tallyMax("threatWon", threatLevel)
                 tallyMax("mutatorsWon", content.run?.picked?.count ?? 0)
                 if weaponDef.proto != nil { tally("protoWins") }
                 if supports.isEmpty { tally("soloWins") }
-                if perks.contains(where: { content.perkDefs[$0].isContraband }) { tally("contraWins") }
+                if perks.filter({ content.perkDefs[$0].isContraband }).count >= 3 { tally("contraWins") }
                 if path.filter({ (content.stages[$0].route?.threat ?? 0) >= 3 }).count >= 3 { tally("gauntlet") }
             }
         }

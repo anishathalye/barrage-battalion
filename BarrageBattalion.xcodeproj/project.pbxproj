@@ -9,26 +9,41 @@
 /* Begin PBXBuildFile section */
 		03E5F0F64F01CEEB35EB18F8 /* Content.swift in Sources */ = {isa = PBXBuildFile; fileRef = 218610CA3FE725BD23BA6715 /* Content.swift */; };
 		09B8E3E5B0562CB340BBB047 /* GlyphAtlas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1556528D6D78B1735237808A /* GlyphAtlas.swift */; };
+		0A7DFB82708BEE7873732B28 /* dam_music2.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 67F26EF30A7A7F9A67ECCC73 /* dam_music2.m4a */; };
 		0CE9F6B72369051EDA2EEA9E /* SceneTactics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52A9D58061926B24DB023E91 /* SceneTactics.swift */; };
 		0F45DB0CE57D332CD6144FD0 /* desert_music2.m4a in Resources */ = {isa = PBXBuildFile; fileRef = B016BF2091663A83FC3C4F84 /* desert_music2.m4a */; };
 		0FCE761B9016C1822FC4987F /* Bot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 042621D9395A8AA54FFD2D41 /* Bot.swift */; };
 		10EE48DE768899940FD23675 /* models.bin in Resources */ = {isa = PBXBuildFile; fileRef = 87D576BA7BD04C4BCDAC52F8 /* models.bin */; };
 		16AC14A29DF2779132AA57BC /* harbor_music1.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 35073F0D90CD972F7A32F2A2 /* harbor_music1.m4a */; };
+		18F667152BEF1F15063DC67D /* ContentMastery.swift in Sources */ = {isa = PBXBuildFile; fileRef = E121592AAA0D34D9D395AA84 /* ContentMastery.swift */; };
 		19674063E5BAFBD04225C739 /* harbor_music2.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 59F8569E8E7D600935B3701D /* harbor_music2.m4a */; };
 		1E4AF7C94C9352344FC5B89F /* Boss.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF8AD99FFBE89EDBDEA8B36F /* Boss.swift */; };
+		24D8BDB6E744E73806A321D3 /* MasteryUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CAA1A70B6C9D89176CE67FF /* MasteryUI.swift */; };
 		285BFF03CEE63714B4243BF0 /* Director.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3FB1C66A3C98D75C440D0CB /* Director.swift */; };
 		28FC28E3307BF1C05285E2B3 /* ContentExt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42A092279668385E4429D931 /* ContentExt.swift */; };
+		2DEE9771B0D0099A5D541BD1 /* boss_music1.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 4A53379AED5D5DA7F95FDF3A /* boss_music1.m4a */; };
+		30A2C88985A4B118DCFCAC56 /* frost_music0.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 700EEDCF7F528815CF2FFFF0 /* frost_music0.m4a */; };
 		33FD8F1C3D6C1D3852FCE4B3 /* Effects.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EB8CB8803FD22EEA22A6AC8 /* Effects.swift */; };
+		4CEF4AE32CACE93344333DDD /* dam_music0.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 7DEA1D9FC72E0CC6A50A2370 /* dam_music0.m4a */; };
 		55A97CD349D324235A768D4A /* BuildUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC80E33330093CDF909E2C0D /* BuildUI.swift */; };
 		6118436E16992E98A3BDCF37 /* CampaignUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = B678367B949EF01BCF251C20 /* CampaignUI.swift */; };
+		631D6E60E2FFCECC1A93BD21 /* city_music2.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 87763E4EBF596B1FDCA7C226 /* city_music2.m4a */; };
+		64371D2790B4605E67E04EE1 /* frost_music2.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 10190096F1735B4351E2B81D /* frost_music2.m4a */; };
 		646EEE2FD3B6D582489D79E8 /* desert_music1.m4a in Resources */ = {isa = PBXBuildFile; fileRef = E6EE0927150541A544DD821C /* desert_music1.m4a */; };
+		6F886CFB59FE8517A53BA602 /* boss_music0.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 59CAEE5A828DAB3470E96E6F /* boss_music0.m4a */; };
+		70AF14B1285AEF7B05525305 /* models_mastery.bin in Resources */ = {isa = PBXBuildFile; fileRef = C6E20B4EED6242D7B39C3E70 /* models_mastery.bin */; };
 		73D3C10F049D54B0F4730620 /* UI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C9A7C0319DD184F059111EF /* UI.swift */; };
 		7435B88083D60FFC2CBD9462 /* textures.bin in Resources */ = {isa = PBXBuildFile; fileRef = E1B6F03343A059165BBE7862 /* textures.bin */; };
+		7AA2DD8E405449F795DD2648 /* Progress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 739941C10F0641EC7FF8BB19 /* Progress.swift */; };
 		7FE79689D669BF176D5CBCF9 /* Build.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86D445FBD234825B7B0D81A8 /* Build.swift */; };
 		82D8D42F09EDC279748C961C /* Simulation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87718560F2BE5501522D317D /* Simulation.swift */; };
+		85C9C0708BFF517476A15DE8 /* frost_music1.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 4B01FAE88488D7AC39BC0EB6 /* frost_music1.m4a */; };
 		9CA36B96D1D0AF80D8EE6E8C /* audio.bin in Resources */ = {isa = PBXBuildFile; fileRef = 6D6E7E814B96576DC34B257A /* audio.bin */; };
 		9E4528FDB1DE343708E05CD6 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9CE86B924587E85F0F7EA3DD /* Assets.xcassets */; };
 		A0081801B0A29FCF7A1A568F /* MathUtil.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB32C98F140746E72F2C9B39 /* MathUtil.swift */; };
+		A2571D4646A9682EB64B01FE /* dam_music1.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 1C1863E14F116F135EE867B2 /* dam_music1.m4a */; };
+		B3002DA40AF22E0283A3625A /* Icons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 466FD270CE1C9CEDA327B6B4 /* Icons.swift */; };
+		BACF712E6498B586AF70B644 /* city_music0.m4a in Resources */ = {isa = PBXBuildFile; fileRef = EF44316E61E1782E65B1D058 /* city_music0.m4a */; };
 		BD5205486123B441D880CC47 /* Scene.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32D183AA5B4C0310F2CDACF1 /* Scene.swift */; };
 		C12878432D166D1BD1BDE115 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FFDCDAB6AF3AC481ACF5799 /* App.swift */; };
 		C175EE4ED2185BF4B8E009D4 /* Run.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6030EC2790EB55573C241A0 /* Run.swift */; };
@@ -37,7 +52,11 @@
 		CAF3CB552C8E8A96E3905582 /* Renderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93B6E666440F37FED3A5607F /* Renderer.swift */; };
 		DAD31F877E9DAEA1A5246CE9 /* Tactics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BBED47DDAEFF6A2E941C2B7 /* Tactics.swift */; };
 		DE73B7DE3733D2B2B9BC2BF8 /* State.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D713806ACD1EA99CF521BB6 /* State.swift */; };
+		E0792BF88337D0018D574A7D /* SceneMastery.swift in Sources */ = {isa = PBXBuildFile; fileRef = B89ACDF05A6BDD643E847DE2 /* SceneMastery.swift */; };
+		E2D64B03281C5F03A82B7143 /* boss_music2.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 8A2BD8F40D406344F82971F6 /* boss_music2.m4a */; };
+		F19C37FB6B2C5FF64A633B0D /* city_music1.m4a in Resources */ = {isa = PBXBuildFile; fileRef = C62A90ED59042A5FDA5726AF /* city_music1.m4a */; };
 		F1ABA9A91AEEDBE8A58F163D /* SceneBuild.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA487DE1206AEBB28EB3B50A /* SceneBuild.swift */; };
+		F1EC7C8180BA72D595D96B76 /* Mastery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26B6C99CD899D12A0486F0A3 /* Mastery.swift */; };
 		F51B811250B7E39032201F97 /* Textures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79D2FBDE7B251CA2786DD887 /* Textures.swift */; };
 		F685A2730408A6BF7CF59E38 /* harbor_music0.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 63CE1EE09A28ECACC6274888 /* harbor_music0.m4a */; };
 		F791AFCD4295A64183649693 /* desert_music0.m4a in Resources */ = {isa = PBXBuildFile; fileRef = A57213341C464F24897F8A78 /* desert_music0.m4a */; };
@@ -49,41 +68,60 @@
 /* Begin PBXFileReference section */
 		042621D9395A8AA54FFD2D41 /* Bot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bot.swift; sourceTree = "<group>"; };
 		0BBED47DDAEFF6A2E941C2B7 /* Tactics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tactics.swift; sourceTree = "<group>"; };
+		10190096F1735B4351E2B81D /* frost_music2.m4a */ = {isa = PBXFileReference; path = frost_music2.m4a; sourceTree = "<group>"; };
 		1556528D6D78B1735237808A /* GlyphAtlas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlyphAtlas.swift; sourceTree = "<group>"; };
+		1C1863E14F116F135EE867B2 /* dam_music1.m4a */ = {isa = PBXFileReference; path = dam_music1.m4a; sourceTree = "<group>"; };
 		1EB8CB8803FD22EEA22A6AC8 /* Effects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Effects.swift; sourceTree = "<group>"; };
 		218610CA3FE725BD23BA6715 /* Content.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Content.swift; sourceTree = "<group>"; };
 		22679BAD237D9F6148DA3A49 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		26B6C99CD899D12A0486F0A3 /* Mastery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mastery.swift; sourceTree = "<group>"; };
 		2D669EE5AD60FEF28BD685BE /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		2FFDCDAB6AF3AC481ACF5799 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		32D183AA5B4C0310F2CDACF1 /* Scene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Scene.swift; sourceTree = "<group>"; };
 		35073F0D90CD972F7A32F2A2 /* harbor_music1.m4a */ = {isa = PBXFileReference; path = harbor_music1.m4a; sourceTree = "<group>"; };
 		42A092279668385E4429D931 /* ContentExt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentExt.swift; sourceTree = "<group>"; };
 		454F70CED1D1C4A499A0E7D6 /* RunUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunUI.swift; sourceTree = "<group>"; };
+		466FD270CE1C9CEDA327B6B4 /* Icons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Icons.swift; sourceTree = "<group>"; };
+		4A53379AED5D5DA7F95FDF3A /* boss_music1.m4a */ = {isa = PBXFileReference; path = boss_music1.m4a; sourceTree = "<group>"; };
+		4B01FAE88488D7AC39BC0EB6 /* frost_music1.m4a */ = {isa = PBXFileReference; path = frost_music1.m4a; sourceTree = "<group>"; };
+		4CAA1A70B6C9D89176CE67FF /* MasteryUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasteryUI.swift; sourceTree = "<group>"; };
 		52A9D58061926B24DB023E91 /* SceneTactics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneTactics.swift; sourceTree = "<group>"; };
+		59CAEE5A828DAB3470E96E6F /* boss_music0.m4a */ = {isa = PBXFileReference; path = boss_music0.m4a; sourceTree = "<group>"; };
 		59F8569E8E7D600935B3701D /* harbor_music2.m4a */ = {isa = PBXFileReference; path = harbor_music2.m4a; sourceTree = "<group>"; };
 		5C9A7C0319DD184F059111EF /* UI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UI.swift; sourceTree = "<group>"; };
 		63CE1EE09A28ECACC6274888 /* harbor_music0.m4a */ = {isa = PBXFileReference; path = harbor_music0.m4a; sourceTree = "<group>"; };
 		63F69AEAB81565320EAE893F /* Game.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Game.swift; sourceTree = "<group>"; };
+		67F26EF30A7A7F9A67ECCC73 /* dam_music2.m4a */ = {isa = PBXFileReference; path = dam_music2.m4a; sourceTree = "<group>"; };
 		68A64ECA313DFF618FE9B2D8 /* BarrageBattalion.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = BarrageBattalion.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6A9464E2A78E3C4B1BF0D1B8 /* content.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = content.json; sourceTree = "<group>"; };
 		6D6E7E814B96576DC34B257A /* audio.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = audio.bin; sourceTree = "<group>"; };
+		700EEDCF7F528815CF2FFFF0 /* frost_music0.m4a */ = {isa = PBXFileReference; path = frost_music0.m4a; sourceTree = "<group>"; };
+		739941C10F0641EC7FF8BB19 /* Progress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Progress.swift; sourceTree = "<group>"; };
 		79D2FBDE7B251CA2786DD887 /* Textures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Textures.swift; sourceTree = "<group>"; };
+		7DEA1D9FC72E0CC6A50A2370 /* dam_music0.m4a */ = {isa = PBXFileReference; path = dam_music0.m4a; sourceTree = "<group>"; };
 		86D445FBD234825B7B0D81A8 /* Build.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Build.swift; sourceTree = "<group>"; };
 		87718560F2BE5501522D317D /* Simulation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Simulation.swift; sourceTree = "<group>"; };
+		87763E4EBF596B1FDCA7C226 /* city_music2.m4a */ = {isa = PBXFileReference; path = city_music2.m4a; sourceTree = "<group>"; };
 		87D576BA7BD04C4BCDAC52F8 /* models.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = models.bin; sourceTree = "<group>"; };
+		8A2BD8F40D406344F82971F6 /* boss_music2.m4a */ = {isa = PBXFileReference; path = boss_music2.m4a; sourceTree = "<group>"; };
 		8D713806ACD1EA99CF521BB6 /* State.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = State.swift; sourceTree = "<group>"; };
 		93B6E666440F37FED3A5607F /* Renderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Renderer.swift; sourceTree = "<group>"; };
 		9CE86B924587E85F0F7EA3DD /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A57213341C464F24897F8A78 /* desert_music0.m4a */ = {isa = PBXFileReference; path = desert_music0.m4a; sourceTree = "<group>"; };
 		B016BF2091663A83FC3C4F84 /* desert_music2.m4a */ = {isa = PBXFileReference; path = desert_music2.m4a; sourceTree = "<group>"; };
 		B678367B949EF01BCF251C20 /* CampaignUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampaignUI.swift; sourceTree = "<group>"; };
+		B89ACDF05A6BDD643E847DE2 /* SceneMastery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneMastery.swift; sourceTree = "<group>"; };
 		BB32C98F140746E72F2C9B39 /* MathUtil.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MathUtil.swift; sourceTree = "<group>"; };
 		C473D1E765825516BC1AA2C8 /* Audio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Audio.swift; sourceTree = "<group>"; };
+		C62A90ED59042A5FDA5726AF /* city_music1.m4a */ = {isa = PBXFileReference; path = city_music1.m4a; sourceTree = "<group>"; };
+		C6E20B4EED6242D7B39C3E70 /* models_mastery.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = models_mastery.bin; sourceTree = "<group>"; };
 		CA487DE1206AEBB28EB3B50A /* SceneBuild.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneBuild.swift; sourceTree = "<group>"; };
 		E06CD83C077B08153E703B67 /* Shaders.msl */ = {isa = PBXFileReference; path = Shaders.msl; sourceTree = "<group>"; };
+		E121592AAA0D34D9D395AA84 /* ContentMastery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentMastery.swift; sourceTree = "<group>"; };
 		E1B6F03343A059165BBE7862 /* textures.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = textures.bin; sourceTree = "<group>"; };
 		E6EE0927150541A544DD821C /* desert_music1.m4a */ = {isa = PBXFileReference; path = desert_music1.m4a; sourceTree = "<group>"; };
 		EC80E33330093CDF909E2C0D /* BuildUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildUI.swift; sourceTree = "<group>"; };
+		EF44316E61E1782E65B1D058 /* city_music0.m4a */ = {isa = PBXFileReference; path = city_music0.m4a; sourceTree = "<group>"; };
 		F3FB1C66A3C98D75C440D0CB /* Director.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Director.swift; sourceTree = "<group>"; };
 		F6030EC2790EB55573C241A0 /* Run.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Run.swift; sourceTree = "<group>"; };
 		FF8AD99FFBE89EDBDEA8B36F /* Boss.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Boss.swift; sourceTree = "<group>"; };
@@ -98,7 +136,10 @@
 				86D445FBD234825B7B0D81A8 /* Build.swift */,
 				218610CA3FE725BD23BA6715 /* Content.swift */,
 				42A092279668385E4429D931 /* ContentExt.swift */,
+				E121592AAA0D34D9D395AA84 /* ContentMastery.swift */,
 				F3FB1C66A3C98D75C440D0CB /* Director.swift */,
+				26B6C99CD899D12A0486F0A3 /* Mastery.swift */,
+				739941C10F0641EC7FF8BB19 /* Progress.swift */,
 				F6030EC2790EB55573C241A0 /* Run.swift */,
 				87718560F2BE5501522D317D /* Simulation.swift */,
 				8D713806ACD1EA99CF521BB6 /* State.swift */,
@@ -119,12 +160,25 @@
 			isa = PBXGroup;
 			children = (
 				6D6E7E814B96576DC34B257A /* audio.bin */,
+				59CAEE5A828DAB3470E96E6F /* boss_music0.m4a */,
+				4A53379AED5D5DA7F95FDF3A /* boss_music1.m4a */,
+				8A2BD8F40D406344F82971F6 /* boss_music2.m4a */,
+				EF44316E61E1782E65B1D058 /* city_music0.m4a */,
+				C62A90ED59042A5FDA5726AF /* city_music1.m4a */,
+				87763E4EBF596B1FDCA7C226 /* city_music2.m4a */,
+				7DEA1D9FC72E0CC6A50A2370 /* dam_music0.m4a */,
+				1C1863E14F116F135EE867B2 /* dam_music1.m4a */,
+				67F26EF30A7A7F9A67ECCC73 /* dam_music2.m4a */,
 				A57213341C464F24897F8A78 /* desert_music0.m4a */,
 				E6EE0927150541A544DD821C /* desert_music1.m4a */,
 				B016BF2091663A83FC3C4F84 /* desert_music2.m4a */,
+				700EEDCF7F528815CF2FFFF0 /* frost_music0.m4a */,
+				4B01FAE88488D7AC39BC0EB6 /* frost_music1.m4a */,
+				10190096F1735B4351E2B81D /* frost_music2.m4a */,
 				63CE1EE09A28ECACC6274888 /* harbor_music0.m4a */,
 				35073F0D90CD972F7A32F2A2 /* harbor_music1.m4a */,
 				59F8569E8E7D600935B3701D /* harbor_music2.m4a */,
+				C6E20B4EED6242D7B39C3E70 /* models_mastery.bin */,
 				87D576BA7BD04C4BCDAC52F8 /* models.bin */,
 				E06CD83C077B08153E703B67 /* Shaders.msl */,
 				E1B6F03343A059165BBE7862 /* textures.bin */,
@@ -163,6 +217,7 @@
 				93B6E666440F37FED3A5607F /* Renderer.swift */,
 				32D183AA5B4C0310F2CDACF1 /* Scene.swift */,
 				CA487DE1206AEBB28EB3B50A /* SceneBuild.swift */,
+				B89ACDF05A6BDD643E847DE2 /* SceneMastery.swift */,
 				52A9D58061926B24DB023E91 /* SceneTactics.swift */,
 				79D2FBDE7B251CA2786DD887 /* Textures.swift */,
 			);
@@ -185,6 +240,8 @@
 				EC80E33330093CDF909E2C0D /* BuildUI.swift */,
 				B678367B949EF01BCF251C20 /* CampaignUI.swift */,
 				63F69AEAB81565320EAE893F /* Game.swift */,
+				466FD270CE1C9CEDA327B6B4 /* Icons.swift */,
+				4CAA1A70B6C9D89176CE67FF /* MasteryUI.swift */,
 				454F70CED1D1C4A499A0E7D6 /* RunUI.swift */,
 				5C9A7C0319DD184F059111EF /* UI.swift */,
 				6568AFBD46C5FF95F34FEE7F /* Render */,
@@ -271,14 +328,27 @@
 				9E4528FDB1DE343708E05CD6 /* Assets.xcassets in Resources */,
 				CAB90F2BBCD78BDFCE402249 /* Shaders.msl in Resources */,
 				9CA36B96D1D0AF80D8EE6E8C /* audio.bin in Resources */,
+				6F886CFB59FE8517A53BA602 /* boss_music0.m4a in Resources */,
+				2DEE9771B0D0099A5D541BD1 /* boss_music1.m4a in Resources */,
+				E2D64B03281C5F03A82B7143 /* boss_music2.m4a in Resources */,
+				BACF712E6498B586AF70B644 /* city_music0.m4a in Resources */,
+				F19C37FB6B2C5FF64A633B0D /* city_music1.m4a in Resources */,
+				631D6E60E2FFCECC1A93BD21 /* city_music2.m4a in Resources */,
 				C98F90ECD111FCAF1F25C991 /* content.json in Resources */,
+				4CEF4AE32CACE93344333DDD /* dam_music0.m4a in Resources */,
+				A2571D4646A9682EB64B01FE /* dam_music1.m4a in Resources */,
+				0A7DFB82708BEE7873732B28 /* dam_music2.m4a in Resources */,
 				F791AFCD4295A64183649693 /* desert_music0.m4a in Resources */,
 				646EEE2FD3B6D582489D79E8 /* desert_music1.m4a in Resources */,
 				0F45DB0CE57D332CD6144FD0 /* desert_music2.m4a in Resources */,
+				30A2C88985A4B118DCFCAC56 /* frost_music0.m4a in Resources */,
+				85C9C0708BFF517476A15DE8 /* frost_music1.m4a in Resources */,
+				64371D2790B4605E67E04EE1 /* frost_music2.m4a in Resources */,
 				F685A2730408A6BF7CF59E38 /* harbor_music0.m4a in Resources */,
 				16AC14A29DF2779132AA57BC /* harbor_music1.m4a in Resources */,
 				19674063E5BAFBD04225C739 /* harbor_music2.m4a in Resources */,
 				10EE48DE768899940FD23675 /* models.bin in Resources */,
+				70AF14B1285AEF7B05525305 /* models_mastery.bin in Resources */,
 				7435B88083D60FFC2CBD9462 /* textures.bin in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -299,16 +369,22 @@
 				6118436E16992E98A3BDCF37 /* CampaignUI.swift in Sources */,
 				03E5F0F64F01CEEB35EB18F8 /* Content.swift in Sources */,
 				28FC28E3307BF1C05285E2B3 /* ContentExt.swift in Sources */,
+				18F667152BEF1F15063DC67D /* ContentMastery.swift in Sources */,
 				285BFF03CEE63714B4243BF0 /* Director.swift in Sources */,
 				33FD8F1C3D6C1D3852FCE4B3 /* Effects.swift in Sources */,
 				FC937C35275F90A47AD7FF2F /* Game.swift in Sources */,
 				09B8E3E5B0562CB340BBB047 /* GlyphAtlas.swift in Sources */,
+				B3002DA40AF22E0283A3625A /* Icons.swift in Sources */,
+				F1EC7C8180BA72D595D96B76 /* Mastery.swift in Sources */,
+				24D8BDB6E744E73806A321D3 /* MasteryUI.swift in Sources */,
 				A0081801B0A29FCF7A1A568F /* MathUtil.swift in Sources */,
+				7AA2DD8E405449F795DD2648 /* Progress.swift in Sources */,
 				CAF3CB552C8E8A96E3905582 /* Renderer.swift in Sources */,
 				C175EE4ED2185BF4B8E009D4 /* Run.swift in Sources */,
 				FA5D27CE8D547DC6FDFF3C73 /* RunUI.swift in Sources */,
 				BD5205486123B441D880CC47 /* Scene.swift in Sources */,
 				F1ABA9A91AEEDBE8A58F163D /* SceneBuild.swift in Sources */,
+				E0792BF88337D0018D574A7D /* SceneMastery.swift in Sources */,
 				0CE9F6B72369051EDA2EEA9E /* SceneTactics.swift in Sources */,
 				82D8D42F09EDC279748C961C /* Simulation.swift in Sources */,
 				DE73B7DE3733D2B2B9BC2BF8 /* State.swift in Sources */,

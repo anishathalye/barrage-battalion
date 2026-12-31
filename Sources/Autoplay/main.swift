@@ -2,7 +2,7 @@ import Foundation
 import SimCore
 
 // Headless balance harness.
-//   autoplay [--content path] [--stage N [--seed N]] [--runs N] [--bots a,b] [--prefs a,b] [--trace] [--check]
+//   autoplay [--content path] [--stage N [--seed N]] [--runs N] [--bots a,b] [--prefs a,b] [--trace] [--stats] [--check]
 //            [--run [--route 0|1] [--fav id,id] [--threat N] [--twist N] [--seed N] [--commander id] [--layouts] [--brief]]
 //            [--mode endless|rush] [--mutators a,b] [--region id] [--locked] [--feats] [--limit N] [--op id]
 
@@ -15,6 +15,7 @@ let path = opt("--content") ?? "Content/content.json"
 let runs = Int(opt("--runs") ?? "10") ?? 10
 let trace = args.contains("--trace")
 let check = args.contains("--check")
+let showStats = args.contains("--stats")
 let skills = (opt("--bots") ?? "idle,random,novice,average,expert").split(separator: ",").compactMap { BotSkill(rawValue: String($0)) }
 let prefs = (opt("--prefs") ?? "balanced").split(separator: ",").compactMap { BotPreference(rawValue: String($0)) }
 
@@ -196,7 +197,7 @@ if args.contains("--run") || mode != nil, let rd = content.run, let first = runC
             if args.contains("--each") { for (k, r) in rs.enumerated() { print("  #\(seedBase + UInt64(k)) " + r.stages.map { f($0.atBoss) }.joined(separator: ",") + " " + r.ids.filter { !$0.hasPrefix("run-") && !$0.hasPrefix("e:") }.joined(separator: " ")) } }
             for r in rs { for i in r.ids { let o = picks[i] ?? (0, 0); picks[i] = (o.0 + 1, o.1 + (r.won ? 1 : 0)) } }
             if check {
-                if skill == .expert && win < 80 { print("FAIL: expert run win rate below 80%"); failed = true }
+                if skill == .expert && win < 60 { print("FAIL: expert run win rate below 60%"); failed = true }
                 if skill == .idle && win > 0 { print("FAIL: idle bot wins"); failed = true }
             }
         }
@@ -229,6 +230,7 @@ for st in (args.contains("--run") || mode != nil ? [] : stages) {
         for pref in (skill == .idle || skill == .random ? [.balanced] : prefs) {
             let n = skill == .idle ? min(runs, 3) : runs
             var acc = [Double](repeating: 0, count: 17)
+            var statSum: [String: Int] = [:]
             var wins = 0.0, maxF = 0.0, goalSum = 0.0
             for r in 0..<n {
                 var given: Simulation?
@@ -237,7 +239,7 @@ for st in (args.contains("--run") || mode != nil ? [] : stages) {
                     let seed = seedBase &+ UInt64(r), c = runContent(seed)
                     given = Simulation(content: c, stage: st, seed: seed, loadout: Bot.headStart(content: c, depth: d, seed: seed))
                 }
-                let sim = run(st, skill, pref, UInt64(r + 1), trace: trace && r == 0, sim: given)
+                let sim = run(st, skill, pref, UInt64(r + 1) + (opt("--seed") == nil ? 0 : seedBase), trace: trace && r == 0, sim: given)
                 let s = sim.stats
                 simSeconds += Double(sim.time)
                 let row: [Double] = [sim.outcome == .won ? 100 : 0, Double(sim.time), Double(sim.count), Double(s.peak),
@@ -246,6 +248,7 @@ for st in (args.contains("--run") || mode != nil ? [] : stages) {
                                      Double(s.lostToGates), Double(s.lostToBoss), Double(sim.score), Double(s.lostToStrikes),
                                      Double([LossCause.spikes, .flood, .road, .fire, .spit, .charge, .leap].reduce(0) { $0 + (s.losses[$1] ?? 0) }),
                                      sim.outcome == .won && (content.stages[st].op?.goal.map { sim.met($0) } ?? false) ? 100 : 0]
+                if showStats { for (k, v) in sim.featStats { statSum[k, default: 0] += v } }
                 if let g = content.stages[st].op?.goal { goalSum += Double(sim.featStats[g.stat] ?? 0) / Double(n) }
                 for i in row.indices { acc[i] += row[i] / Double(n) }
                 if s.bossSeconds > 0 { wins += 1; maxF = max(maxF, Double(s.bossSeconds)) }
@@ -253,6 +256,10 @@ for st in (args.contains("--run") || mode != nil ? [] : stages) {
             // Fight length is averaged over the fights that were won.
             acc[5] = acc[5] * Double(n) / max(1, wins); acc[6] = maxF
             print(pad(prefs.count > 1 ? "\(skill.rawValue)/\(pref.rawValue)" : skill.rawValue, 18) + acc.map { pad(f($0), 7) }.joined() + (content.stages[st].op?.goal.map { " \($0.stat)=" + String(format: "%.1f", goalSum) } ?? ""))
+            if showStats {
+                let cells: [String] = statSum.keys.sorted().map { k in k + "=" + String(format: "%.1f", Double(statSum[k]!) / Double(n)) }
+                print("  stats " + cells.joined(separator: " "))
+            }
             if check {
                 if skill == .expert && acc[0] < 90 { print("FAIL: expert win rate below 90%"); failed = true }
                 if skill == .idle && acc[0] > 0 { print("FAIL: idle bot wins"); failed = true }

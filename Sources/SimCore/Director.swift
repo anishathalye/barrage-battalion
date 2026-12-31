@@ -83,9 +83,9 @@ extension Content {
     }
 
     /// Builds the road for one route.
-    func direct(stage i: Int, seed: UInt64) -> [StageEvent]? {
+    func direct(stage i: Int, seed: UInt64, tracked: PlanDef? = nil) -> [StageEvent]? {
         let s = stages[i]
-        guard let plan = s.plan, let route = s.route, let d = director, let info = intel(stage: i, seed: seed) else { return nil }
+        guard let plan = tracked ?? s.plan, let route = s.route, let d = director, let info = intel(stage: i, seed: seed) else { return nil }
         var r = Simulation.layoutRNG(seed, i, 14)
         let mod = run?.active
         let hard = route.threat >= 3
@@ -197,13 +197,14 @@ extension Content {
 
             func amount(_ v: Int, grow: Bool) -> Int {
                 guard live else { return v }
-                let a = niceRound(Float(abs(v)) * kn * (grow ? (v > 0 ? kg : max(0.5, min(1, kg))) : 1))
+                let a = niceRound(Float(abs(v)) * kn * (grow ? (v > 0 ? kg * (plan.recruits ?? 1) : max(0.5, min(1, kg))) : 1))
                 return v < 0 ? -a : a
             }
             func reward(_ rw: RewardDef?) -> RewardDef? {
                 guard var rw = rw, live else { return rw }
                 rw.troops = rw.troops.map { amount($0, grow: true) }
                 rw.blast = rw.blast.map { Float(niceRound($0 * kd)) }
+                if let k = plan.recruits, let s = rw.share { rw.share = nil; rw.troops = niceRound(s * n * k * (plan.supply ?? 1)) }
                 return rw
             }
             for var e in c.events {
@@ -225,7 +226,7 @@ extension Content {
                             g.max = g.max.map { amount($0, grow: true) }
                             if let m = g.mult, m > 1 {
                                 // Past the opening, multipliers become flat rewards, which help a small squad most.
-                                if depth > 0 { g.mult = nil; g.add = niceRound((m - 1) * n * kg) }
+                                if depth > 0 { g.mult = nil; g.add = niceRound((m - 1) * n * kg * (plan.recruits ?? 1)) }
                                 else { g.mult = ((1 + max(0.05, (m - 1) * kg)) * 100).rounded() / 100 }
                             }
                             if let p = g.perPoint { g.perPoint = p * kd * diff * span / Float(max(1, (g.max ?? 0) - (g.add ?? 0))) }
@@ -233,8 +234,10 @@ extension Content {
                         if gi == hide {
                             // A hidden gate pays double, or costs a share of what it would have paid.
                             let v = max(2, abs(g.add ?? Int(((g.mult ?? 1) - 1) * n)))
+                            let bad = (g.add ?? 0) < 0 || (g.mult ?? 1) < 1
+                            let stake = bad && plan.recruits != nil ? min(Float(v), n * (plan.recruits ?? 1) * (plan.supply ?? 1) * 0.12) : Float(v)
                             g.mult = nil; g.mystery = true
-                            g.add = r.unit() < 0.6 ? niceRound(Float(v) * 2) : -niceRound(Float(v) * 0.6)
+                            g.add = r.unit() < 0.6 ? niceRound(stake * 2) : -niceRound(Float(v) * 0.6)
                         } else if allIn && live && g.reward == nil && g.perPoint == nil {
                             let v = g.mult.map { ($0 - 1) * n } ?? Float(g.add ?? 0)
                             g.add = nil

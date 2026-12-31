@@ -23,7 +23,7 @@ final class BuildTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(c.perkDefs.count, 40)
         XCTAssertGreaterThanOrEqual(c.supportDefs.count, 6)
         XCTAssertNotNil(c.run)
-        XCTAssertEqual(c.operations.count, 3)
+        XCTAssertGreaterThanOrEqual(c.operations.count, 3)
     }
 
     func testSoldiersDoNotOverlap() throws {
@@ -155,7 +155,8 @@ final class BuildTests: XCTestCase {
             for seed in UInt64(1)...12 {
                 let l = try XCTUnwrap(c.direct(stage: i, seed: seed), s.id)
                 XCTAssertEqual(l.filter { $0.kind == .boss }.count, 1, s.id)
-                XCTAssertGreaterThan(l.filter { $0.kind == .gates }.count, 3, s.id)
+                // Boss Rush legs are only a short approach.
+                XCTAssertGreaterThan(l.filter { $0.kind == .gates }.count, s.route?.mode == "rush" ? 1 : 3, s.id)
                 XCTAssertEqual(l.first { $0.kind == .boss }?.boss, c.intel(stage: i, seed: seed)?.boss.map { c.bosses[$0].id })
             }
         }

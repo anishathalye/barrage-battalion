@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Builds every sound effect and music stem from the CC0 samples in assets/audio.
 
-Requires numpy and ffmpeg. Sources are credited in assets/audio/CREDITS.md and CREDITS2.md.
+Requires numpy and ffmpeg. Sources are credited in assets/audio/CREDITS.md, CREDITS2.md and CREDITS3.md.
 
 Writes App/Resources/audio.bin: 'BBAS', u32 rate, u32 count, then per sound
 u32 name length, name (padded to 4), u32 sample count, int16 samples (padded to 4).
-The region music from audio_pack.py goes to App/Resources/<track>_music<n>.m4a.
+The region music from audio_pack.py and audio_pack3.py goes to App/Resources/<track>_music<n>.m4a.
 Run with any Python that has numpy. Pass --wav DIR to also dump individual WAV files for auditioning.
 """
 import os, re, sys, struct, wave
@@ -14,6 +14,7 @@ from audio_dsp import (ROOT, SR, SAMPLES, USED, n_, T, noise, raw, rate, glide, 
                        sat, body, comp, mix, sfx, thump, room, verb, master, loudness, peak, note, perc, swell)
 import audio_music
 import audio_pack
+import audio_pack3
 
 # Active RMS above 150 Hz. Existing sounds keep the loudness of the earlier
 # synthesized bank (averaged per variant family); new sounds sit beside their peers.
@@ -357,24 +358,27 @@ def check():
     return bad
 
 
-shipped = {**bank, **{k: v for k, v in audio_pack.bank.items() if not audio_pack.is_stem(k)}}
+shipped = {**bank, **{k: v for k, v in audio_pack.bank.items() if not audio_pack.is_stem(k)},
+           **{k: v for k, v in audio_pack3.bank.items() if not audio_pack3.is_stem(k)}}
 out = bytearray(b'BBAS' + struct.pack('<II', SR, len(shipped)))
 for name, x in shipped.items():
     nb = name.encode()
     out += struct.pack('<I', len(nb)) + nb + b'\0' * (-len(nb) % 4)
     pcm = np.round(np.clip(x, -1, 1) * 32767).astype('<i2').tobytes()
     out += struct.pack('<I', len(x)) + pcm + b'\0' * (-len(pcm) % 4)
-problems = check() + audio_pack.check()
+problems = check() + audio_pack.check() + audio_pack3.check()
 if problems:
     sys.exit('\n'.join(problems))
 with open(os.path.join(ROOT, 'App', 'Resources', 'audio.bin'), 'wb') as fh:
     fh.write(out)
 for name in audio_pack.bank:
     if audio_pack.is_stem(name): audio_pack.write_stem(name, os.path.join(ROOT, 'App', 'Resources', name + '.m4a'))
+for name in audio_pack3.bank:
+    if audio_pack3.is_stem(name): audio_pack3.write_stem(name, os.path.join(ROOT, 'App', 'Resources', name + '.m4a'))
 if '--wav' in sys.argv:
     dd = sys.argv[sys.argv.index('--wav') + 1]
     os.makedirs(dd, exist_ok=True)
-    for name, x in {**bank, **audio_pack.bank}.items():
+    for name, x in {**bank, **audio_pack.bank, **audio_pack3.bank}.items():
         with wave.open(os.path.join(dd, name + '.wav'), 'wb') as w:
             w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
             w.writeframes(np.round(np.clip(x, -1, 1) * 32767).astype('<i2').tobytes())

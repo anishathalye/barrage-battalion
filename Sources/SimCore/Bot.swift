@@ -220,7 +220,7 @@ public final class Bot {
             return v + Float(g2.apply(sim.count) - sim.count)
         }
         if sim.countermandReady && !g.isGood && !g.shootable {
-            if g2.mult > 0 { g2.mult = sim.countermanded(g2.mult) } else { g2.value = -g2.value }
+            sim.countermand(&g2)
             return Float(g2.apply(sim.count) - sim.count)
         }
         if g.shootable {
@@ -333,7 +333,7 @@ public final class Bot {
             if cap * optimism >= b.hp - b.maxHP * ram && reachable {
                 var v = b.style == .barricade ? n * 0.05 : weaponValue(sim, b.reward)
                 if b.style == .flare { v = n * (sim.inBossFight ? by(1.2, 0.9, 0.4) : 0.3) }
-                if b.style == .pod { v = n * by(0.7, 0.5, 0.3) }
+                if b.style == .pod { v = n * (sim.inBossFight ? by(0.3, 0.4, 0.3) : by(0.7, 0.5, 0.3)) }
                 // Stick with a target already under fire.
                 let commit: Float = aligned && b.hp < b.maxHP ? 1.5 : 1
                 if b.group != 0 && b.hp == b.maxHP && sim.barrels.contains(where: { $0.group == b.group && $0.id != b.id && $0.hp < $0.maxHP * 0.7 }) { continue }

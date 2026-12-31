@@ -149,7 +149,6 @@ extension Content {
                 for p in b.phases.indices where p > 0 || b.phases.count == 1 { b.phases[p].attacks.append(at) }
             }
             for p in b.phases.indices {
-                if on(.lastCall) { b.phases[p].speed *= 1.5 }
                 for a in b.phases[p].attacks.indices {
                     var at = b.phases[p].attacks[a]
                     if at.kind == .slam || at.kind == .sweep || at.kind == .flood || at.kind == .rush || at.kind == .barrage || at.kind == .furnace {

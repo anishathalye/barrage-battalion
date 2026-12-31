@@ -317,7 +317,8 @@ extension Simulation {
 
     func updateObstacles() {
         guard !obstacles.isEmpty || !amps.isEmpty else { return }
-        for i in obstacles.indices {
+        // A hazard's damage can chain into the boss's death, which clears every obstacle.
+        for i in obstacles.indices where i < obstacles.count {
             var o = obstacles[i]
             switch o.kind {
             case .wreck:
@@ -344,6 +345,7 @@ extension Simulation {
                 }
             default: updateRoadHazard(&o)
             }
+            guard i < obstacles.count else { break }
             obstacles[i] = o
         }
         for i in amps.indices where amps[i].slide > 0 { amps[i].x = amps[i].baseX + dsin(time * 1.3) * amps[i].slide }
@@ -561,8 +563,8 @@ extension Simulation {
     /// and stop after a fixed budget, so they cannot compound without limit.
     func recruit(_ share: Float) {
         guard let plan = stage.plan else { addSoldiers(max(1, Int((Float(count) * share).rounded()))); return }
-        let base = max(20, min(Float(count), plan.end))
-        let budget = Int(max(20, plan.end) * (content.director?.recruitCap ?? 0.2))
+        let base = max(20, min(Float(count), plan.end)) * supply
+        let budget = Int(max(20, plan.end) * supply * (content.director?.recruitCap ?? 0.2))
         let k = min(budget - tac.recruited, max(1, Int((base * share).rounded())))
         guard k > 0 else { return }
         tac.recruited += k

@@ -26,7 +26,7 @@ final class TacticsTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(c.commanderDefs.count, 3)
         XCTAssertEqual(c.run?.length, 6)
         XCTAssertEqual(c.run?.acts?.count, 3)
-        XCTAssertEqual(Set(c.stages.compactMap { $0.region }).count, 2)
+        XCTAssertEqual(Set(c.stages.compactMap { $0.region }).count, 5)
         for w in c.weapons { if let p = w.proto {
             XCTAssertNotNil(c.weaponIndex(p.base)); XCTAssertNotNil(c.attachmentIndex(p.attachment)); XCTAssertNotNil(c.perkIndex(p.perk))
         } }

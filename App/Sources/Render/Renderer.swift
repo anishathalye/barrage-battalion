@@ -11,6 +11,7 @@ struct Uniforms {
     var params = V4()
     var env = V4(0, 0, 0.5, 0.8)
     var envTint = V4(1, 1, 1, 0)
+    var lamp = V4()
 }
 
 struct Instance {
@@ -61,7 +62,8 @@ final class Frame {
     var text: [Sprite] = []
     var road = V4(-5.6, 5.6, 0, 0)
     var water = V4()
-    var desert = false
+    /// 0 harbor, 1 desert, 2 frost, 3 city, 4 dam.
+    var region = 0
     var post = V4(1, 0.5, 0, 0)
 
     /// World point under an NDC coordinate at a fixed depth, plus the world width of the screen there.
@@ -177,7 +179,15 @@ final class Renderer {
     }
 
     private func loadMeshes() {
-        let data = try! Data(contentsOf: Bundle.main.url(forResource: "models", withExtension: "bin")!)
+        // A later pack adds models, or replaces earlier ones of the same name.
+        loadPack(Bundle.main.url(forResource: "models", withExtension: "bin")!)
+        for pack in ["models_mastery", "models_pack3"] {
+            if let u = Bundle.main.url(forResource: pack, withExtension: "bin") { loadPack(u) }
+        }
+    }
+
+    private func loadPack(_ url: URL) {
+        let data = try! Data(contentsOf: url)
         data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
             var o = 4
             func u32() -> Int { let v = raw.loadUnaligned(fromByteOffset: o, as: UInt32.self); o += 4; return Int(v) }
@@ -213,6 +223,7 @@ final class Renderer {
                     }
                     m.tip = sum / max(1, n)
                 }
+                if let old = meshes[name] { meshList.removeAll { $0 === old } }
                 meshes[name] = m
                 meshList.append(m)
             }
@@ -279,7 +290,7 @@ final class Renderer {
 
         var u = frame.u
         u.params.w = 1 / 2048
-        u.params.y = frame.desert ? 1 : 0
+        u.params.y = Float(frame.region)
         let istride = MemoryLayout<Instance>.stride, sstride = MemoryLayout<Sprite>.stride
 
         func drawMeshes(_ e: MTLRenderCommandEncoder, shadow: Bool) {
@@ -328,13 +339,24 @@ final class Renderer {
             drawMeshes(e, shadow: false)
 
             var road = frame.road, water = frame.water
-            var y0 = V4(0, 0, 0, 0), y1 = V4(frame.desert ? -0.5 : -20, 0, 0, 0)
+            var y0 = V4(0, 0, 0, 0), y1 = V4(frame.region == 1 ? -0.5 : -20, 0, 0, 0)
             e.setRenderPipelineState(roadPSO)
             e.setVertexBytes(&road, length: 16, index: 4); e.setVertexBytes(&y0, length: 16, index: 5)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
-            e.setRenderPipelineState(frame.desert ? sandPSO : waterPSO)
-            e.setVertexBytes(&water, length: 16, index: 4); e.setVertexBytes(&y1, length: 16, index: 5)
-            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+            e.setVertexBytes(&y1, length: 16, index: 5)
+            if frame.region == 4 {
+                // The reservoir lies left of the dam and the industrial valley to its right.
+                var left = water, right = water
+                left.y = 0; right.x = 0
+                e.setRenderPipelineState(waterPSO); e.setVertexBytes(&left, length: 16, index: 4)
+                e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+                e.setRenderPipelineState(sandPSO); e.setVertexBytes(&right, length: 16, index: 4)
+                e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+            } else {
+                e.setRenderPipelineState(frame.region == 0 ? waterPSO : sandPSO)
+                e.setVertexBytes(&water, length: 16, index: 4)
+                e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+            }
 
             e.setDepthStencilState(depthRead)
             e.setRenderPipelineState(skyPSO)
