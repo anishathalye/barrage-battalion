@@ -2,6 +2,75 @@
 
 A one-thumb 3D lane shooter for iPhone. Start with a single soldier, grow an army through number gates, blast open barrels for heavier weapons, and hold off zombie hordes on the way to a giant boss.
 
+<p align="center">
+<a href="https://raw.githubusercontent.com/anishathalye/assets/master/barrage-battalion/gameplay.mp4">
+<img src="https://raw.githubusercontent.com/anishathalye/assets/master/barrage-battalion/gameplay.gif" width="240" alt="Barrage Battalion gameplay preview">
+</a>
+<br>
+<a href="https://raw.githubusercontent.com/anishathalye/assets/master/barrage-battalion/gameplay.mp4">Full gameplay video (MP4)</a>
+</p>
+
+> This is a demo game built with Grok 5 Beta from a single prompt, with all of the iteration done autonomously in a Grok Build [project](https://cursor.com/blog/projects).
+
+## Install on your iPhone
+
+You'll need a Mac with Xcode 16 or later and an iPhone on iOS 17 or later. A free Apple Account is all it takes.
+
+1. Open Xcode once to finish its setup and install the iOS platform. Then sign in with your Apple Account under **Xcode > Settings > Accounts** (called **Apple Accounts** in newer versions).
+2. Connect your iPhone with a cable, unlock it, and tap **Trust**.
+3. On the iPhone, turn on **Settings > Privacy & Security > Developer Mode** and restart. If you don't see the switch, open Xcode's device window once with the phone connected.
+4. Clone the repo and run the install script:
+
+   ```sh
+   git clone https://github.com/anishathalye/barrage-battalion.git
+   cd barrage-battalion
+   scripts/install.sh
+   ```
+
+5. The first time, iOS may block the app. On the iPhone, open **Settings > General > VPN & Device Management**, choose your developer profile, and tap **Trust**. Then open **Barrage** from your Home Screen.
+
+The script finds your team and phone and saves your signing settings in `Config/Local.xcconfig`, which git ignores. Apps signed with a free account expire after seven days. Run `scripts/install.sh` again to renew, and your progress will still be there.
+
+### Install from Xcode
+
+Prefer Xcode? Clone the repo, then run this to set up signing and open `BarrageBattalion.xcodeproj`:
+
+```sh
+scripts/install.sh --xcode
+```
+
+Pick your iPhone as the destination and press **Run**.
+
+### Try it in the Simulator
+
+No iPhone or Apple Account needed. From the cloned repo, run:
+
+```sh
+scripts/install.sh --simulator
+```
+
+<details>
+<summary>Signing, updates, and troubleshooting</summary>
+
+The script finds Xcode on its own. To choose a specific copy, set `DEVELOPER_DIR=/path/to/Xcode.app/Contents/Developer`. If a build fails, the full log is in `build/install.log`.
+
+**Signing.** Pass `--team ID`, `--device UDID`, or `--bundle-id ID` to `scripts/install.sh` to override what it picks, or see `--help` for every option. You can also write `Config/Local.xcconfig` yourself:
+
+```
+DEVELOPMENT_TEAM = ABCDE12345
+PRODUCT_BUNDLE_IDENTIFIER = com.yourname.barragebattalion
+```
+
+If you choose a team and bundle identifier in Xcode under **Signing & Capabilities**, Xcode writes them into the project file. Run `scripts/install.sh --xcode` to move them into `Config/Local.xcconfig` and restore the committed project, even if Xcode converted `project.pbxproj` to `project.xcproj`.
+
+**Updating.** Run `git pull`, then install again. If local changes in `BarrageBattalion.xcodeproj` block the pull, run this, then `scripts/install.sh --xcode` to set up signing again:
+
+```sh
+git stash && git pull
+```
+
+</details>
+
 ## How to play
 
 Drag left or right anywhere on the screen. Your squad runs and fires on its own, so steering is also aiming. Enemies straight ahead of the squad's center take extra damage. When the squad straddles several targets side by side, each soldier fires at the one in its own lane.
@@ -33,6 +102,9 @@ Each Operation awards up to three stars: one for clearing it, one for reaching i
 ### The Long Haul
 
 The Long Haul is a run of six stages across three acts, about fifteen minutes in all. It crosses Harbor Span, takes either the desert or the mountain pass, and ends against Patient Zero in the blacked-out city or on the dam. Your soldiers, weapons, and upgrades carry over from one stage to the next.
+
+<details>
+<summary>Commanders, weapons, perks, enemies, and bosses</summary>
 
 #### Commanders
 
@@ -66,6 +138,8 @@ The Long Haul is a run of six stages across three acts, about fifteen minutes in
 - **Bosses.** Nine bosses: the Foreman; the Wrecker; the Dredger, which floods half the road; the Hijacker, which rewrites gates as penalties; the Bruisers, twins that revive each other; the Plowman, which shoves avalanches down the lanes; the Warden, which sets lanes ablaze; the Broodmother, which lays egg pods; and Patient Zero, which blacks out the road until you light a flare. Champion bosses press harder and add an attack.
 - **Route forks** follow each boss. After claiming your spoils, choose between two routes. Each card previews the route's boss, special enemies, and rewards. Elite routes bring tougher enemies, ambushes, and often a champion, and pay 50% more score plus bonus spoils.
 
+</details>
+
 ### Endless and Boss Rush
 
 - **Endless** opens after you clear two stages in one run. It cycles through all five regions for up to 40 legs, with a fork after each. From the third leg the road partly follows the strength your squad brings, and from the sixth it presses harder and offers fewer recruits every leg. Your best score counts however the run ends.
@@ -74,6 +148,9 @@ The Long Haul is a run of six stages across three acts, about fifteen minutes in
 ### Feats and replay
 
 Your first run follows a fixed road. After you win it, or lose twice, every run draws its own seed.
+
+<details>
+<summary>Feats, threat levels, mutators, and the daily run</summary>
 
 - **Feats.** There are 97, some earned in one outing and some over time. 43 of them unlock 47 items: commanders, weapons, attachments, perks, support units, modes, and mutators. Nothing raises your stats permanently. Operations lend you locked gear to try.
 - **Roads.** Each stage is assembled when it starts from a library of 116 handcrafted pieces. Each run draws four special enemies, four weapons, and 30 perks, and each fork draws from four to eight routes.
@@ -84,60 +161,13 @@ Your first run follows a fixed road. After you win it, or lose twice, every run 
 - **Field manual.** The book button on the menu lists feats and what they unlock, prototype recipes, every perk, enemy, and boss, and your best clear with each commander.
 - **Report.** After a run, the Report tab shows the costliest moment, damage by source, losses by cause, and the route you took.
 
+</details>
+
 ### Saving
 
 Choose **Save & Exit** from the pause menu, or leave the app, and the game keeps your place. **Resume** on the main menu picks it up again. Starting something else gives up the saved game but keeps the feat progress earned in it.
 
 Restarting from the pause menu replays the same seed. Retrying from the results screen draws a new one, except in the daily run.
-
-## Install on your iPhone
-
-You need a Mac with Xcode 15 or later and an iPhone on iOS 17 or later. A free Apple Account is enough.
-
-1. In Xcode, open **Settings > Accounts** and sign in with your Apple Account.
-2. Connect the iPhone with a cable, unlock it, and tap **Trust**.
-3. On the iPhone, turn on **Settings > Privacy & Security > Developer Mode** and restart. If the switch is missing, open Xcode's device window once with the phone connected.
-4. Clone this repository and run:
-
-   ```sh
-   scripts/install.sh
-   ```
-
-5. The first time, iOS may block the app. On the iPhone, open **Settings > General > VPN & Device Management**, choose your developer profile, and tap **Trust**.
-
-The script finds your team and phone, picks a unique bundle identifier, and saves both in `Config/Local.xcconfig`, which git ignores. Pass `--team ID`, `--device UDID`, or `--bundle-id ID` to choose them yourself.
-
-If `xcode-select` points at the Command Line Tools, the script finds an installed Xcode in `/Applications` or `~/Applications` and uses it without changing your system setting. To pick a specific Xcode, set `DEVELOPER_DIR=/path/to/Xcode.app/Contents/Developer`.
-
-Apps signed with a free account expire after seven days. Run `scripts/install.sh` again to renew; your saved scores stay.
-
-### Installing from Xcode
-
-Open `BarrageBattalion.xcodeproj`, pick your iPhone as the destination, and press Run. `git pull` updates the project along with the rest of the code.
-
-To set up signing without editing the project, open it once this way:
-
-```sh
-scripts/install.sh --xcode
-```
-
-This saves your team and a unique bundle identifier in `Config/Local.xcconfig`, which the project reads automatically.
-
-You can also choose a team and bundle identifier in Xcode under **Signing & Capabilities**. Xcode writes those into the project file. Before your next `git pull`, run `scripts/install.sh --xcode`. It moves both settings into `Config/Local.xcconfig` and restores the committed project, including when Xcode has converted `project.pbxproj` to `project.xcproj`.
-
-If `git pull` refuses to run because of local changes in `BarrageBattalion.xcodeproj`, run this and then pull again:
-
-```sh
-git stash && git pull
-```
-
-Afterward, `scripts/install.sh --xcode` sets up signing again. If a converted `project.xcproj` is left beside the restored `project.pbxproj`, the same command removes it.
-
-## Run in the Simulator
-
-```sh
-scripts/install.sh --simulator
-```
 
 ## Development
 
@@ -153,7 +183,8 @@ scripts/install.sh --simulator
 
 The simulation knows nothing about rendering. The app reads its state and turns its events into effects, sound, and haptics.
 
-### Tests and balance
+<details>
+<summary>Tests and balance</summary>
 
 ```sh
 swift test -c release
@@ -172,7 +203,10 @@ swift run -c release autoplay --mode endless --limit 20 --bots average,expert --
 
 The run's content lives in `tools/content_run.py` and `tools/content_mastery.py`: the roster, the library of road pieces, each route's skeleton of slots, threat levels, mutators, feats, and modes. `Sources/SimCore/Director.swift` fills the slots from the seed and prices everything from the squad the plan expects at that point. Operations live in `tools/content_ops.py`, with their measured difficulty, par scores, and objective targets in `tools/ops_cal.json`.
 
-### Regenerating content and assets
+</details>
+
+<details>
+<summary>Regenerating content and assets</summary>
 
 Generated files are committed, so these are only needed after editing a script in `tools/`.
 
@@ -186,17 +220,24 @@ swift tools/build_icon.swift                # app icon
 scripts/generate-project.sh                 # Xcode project, after adding source files (needs xcodegen)
 ```
 
-### Debug launch options
+</details>
+
+<details>
+<summary>Debug launch options</summary>
 
 ```sh
 xcrun simctl launch booted com.example.barragebattalion -stage 1 -bot expert -skip 30 -fps
 ```
+
+If `Config/Local.xcconfig` sets a bundle identifier, use that one in place of `com.example.barragebattalion`.
 
 `-stage N` starts a stage directly, `-bot SKILL` lets a bot play, `-skip SECONDS` fast-forwards, `-speed X` scales game speed, `-fps` logs frame rate, and `-unlock` opens every stage, commander, and threat level.
 
 `-stage 4` starts the run. `-route 0|1` and `-fav id,id` steer the bot's choices, `-kit id,id` starts with the listed weapon, attachments, perks, or support units, or a given number of soldiers, and `-events` logs choices and pickups. `-seed N`, `-threat N`, `-twist N`, and `-daily` set up a particular run. `-commander ID` picks a commander, `-manual` opens the field manual, and `-results` plays the run out and shows its results. `-stage 5` to `-stage 36` start partway through the run with the build a bot carried that far: 9–12 and 17–20 are in the desert, 13–16 and 21–24 in the mountains, 25–28 and 33–34 in the city, and 29–32 and 35–36 on the dam.
 
 `-op ID` starts an Operation, such as `op-frost1`. `-mode endless|rush` picks a mode and `-mutators a,b` turns on mutators. `-show ops` and `-show mutators` open those menus. `-pilot SKILL` lets a bot play whatever you deploy from the menu and records its feats. `-cleared N` marks the first N Operations cleared and `-feats a,b` grants feats, both without saving.
+
+</details>
 
 ## Assets
 
